@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Releases now update the Homebrew tap right away instead of waiting for its six-hourly check.
+
 ## [1.1.0] - 2026-10-27
 
 ### Added
