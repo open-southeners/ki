@@ -7,7 +7,7 @@ COPY web/ ./
 # vite writes to ../internal/panel/dist (see web/vite.config.ts).
 RUN bun run build
 
-FROM golang:1.26.2-bookworm AS build
+FROM golang:1.26.12-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
