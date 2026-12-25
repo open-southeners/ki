@@ -1,0 +1,37 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "etc",
+          "target": "/host",
+          "volume": {}
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "etc": {
+      "name": "t_etc",
+      "driver_opts": {
+        "device": "overlay",
+        "o": "lowerdir=/etc,upperdir=/etc,workdir=/tmp/w",
+        "type": "overlay"
+      }
+    }
+  }
+}

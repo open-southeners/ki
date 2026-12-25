@@ -3,6 +3,7 @@ package policy
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -35,10 +36,16 @@ func Check(projectRoot string, p *Project, opts Options) []Violation {
 		}
 	}
 
+	for _, k := range p.Unsupported {
+		c.add("", RuleUnsupportedField, fmt.Sprintf("%s is not supported", k))
+	}
 	for _, name := range sortedKeys(p.Services) {
 		if s := p.Services[name]; s != nil {
 			c.service(name, s)
 		}
+	}
+	for _, name := range sortedKeys(p.Networks) {
+		c.network(name, p.Networks[name])
 	}
 	for _, name := range sortedKeys(p.Volumes) {
 		c.volume(name, p.Volumes[name])
@@ -53,6 +60,7 @@ func Check(projectRoot string, p *Project, opts Options) []Violation {
 			c.contained("", RuleSecretFile, fmt.Sprintf("secret %q file", name), f.File)
 		}
 	}
+	c.nestedBinds()
 	return c.sorted()
 }
 
@@ -69,8 +77,14 @@ func (c *checker) add(service, rule, detail string) {
 }
 
 func (c *checker) sorted() []Violation {
-	sort.SliceStable(c.out, func(i, j int) bool {
-		a, b := c.out[i], c.out[j]
+	Sort(c.out)
+	return c.out
+}
+
+// Sort orders violations by service, rule and detail.
+func Sort(vs []Violation) {
+	sort.SliceStable(vs, func(i, j int) bool {
+		a, b := vs[i], vs[j]
 		if a.Service != b.Service {
 			return a.Service < b.Service
 		}
@@ -79,14 +93,30 @@ func (c *checker) sorted() []Violation {
 		}
 		return a.Detail < b.Detail
 	})
-	return c.out
 }
 
 func (c *checker) service(name string, s *Service) {
+	for _, k := range s.Unsupported {
+		c.add(name, RuleUnsupportedField, fmt.Sprintf("%s is not supported", k))
+	}
+	if s.UseAPISocket {
+		c.add(name, RuleDockerSocket, "use_api_socket exposes the container engine socket")
+	}
+	if s.PrivilegedHook {
+		c.add(name, RuleHookPrivileged, "privileged post_start and pre_stop hooks are not allowed")
+	}
+	c.logging(name, s)
 	if s.Privileged {
 		c.add(name, RulePrivileged, "privileged mode is not allowed")
 	}
 	c.nsMode(name, RuleNetworkMode, "network_mode", s.NetworkMode, "host")
+	switch m := strings.TrimSpace(s.NetworkMode); strings.ToLower(m) {
+	case "", "none", "bridge", "default", "host":
+	default:
+		if !strings.Contains(m, ":") && !slices.Contains(c.opts.AllowedNetworks, m) {
+			c.add(name, RuleNetworkMode, fmt.Sprintf("network_mode: %s joins a network outside the project", m))
+		}
+	}
 	c.nsMode(name, RulePid, "pid", s.Pid, "host")
 	c.nsMode(name, RuleIpc, "ipc", s.Ipc, "host")
 	if strings.EqualFold(strings.TrimSpace(s.Uts), "host") {
@@ -154,6 +184,7 @@ func (c *checker) service(name string, s *Service) {
 	} else if s.Build != nil {
 		c.buildContext(name, "build.context", s.Build.Context)
 		c.dockerfile(name, s.Build)
+		c.build(name, s.Build)
 		for _, k := range s.Build.SSH {
 			c.add(name, RuleBuildSSH, fmt.Sprintf("build.ssh %q forwards the host SSH agent", k))
 		}
@@ -167,8 +198,8 @@ func (c *checker) service(name string, s *Service) {
 }
 
 // nsMode checks a namespace-sharing mode. Values in bad (case-insensitive) and
-// container:/ns: references are rejected; none, bridge and custom networks pass; service:<svc> must name a service of
-// this project.
+// container:/ns: references are rejected; service:<svc> must name a service of
+// this project. Anything else passes.
 func (c *checker) nsMode(service, rule, field, v string, bad ...string) {
 	l := strings.ToLower(strings.TrimSpace(v))
 	if l == "" {
@@ -210,6 +241,11 @@ func (c *checker) mount(service string, m Mount) {
 		c.add(service, RuleUnparseable, fmt.Sprintf("unknown mount type %q for %q", m.Type, m.Target))
 		return
 	}
+	switch strings.ToLower(m.Propagation) {
+	case "", "private", "rprivate", "slave", "rslave":
+	default:
+		c.add(service, RuleBindMount, fmt.Sprintf("bind propagation %q carries mounts back to the host", m.Propagation))
+	}
 	src := m.Source
 	if !filepath.IsAbs(src) {
 		c.add(service, RuleBindMount, fmt.Sprintf("bind source %q is not an absolute path", src))
@@ -240,27 +276,234 @@ func (c *checker) volume(name string, v *Volume) {
 		c.add("", RuleVolumeDriverOpts, fmt.Sprintf("volume %q uses driver %q; only the local driver is allowed", name, v.Driver))
 		return
 	}
-	o := strings.ToLower(v.DriverOpts["o"])
-	typ := strings.ToLower(v.DriverOpts["type"])
-	bind := typ == "none" || typ == "bind"
-	for _, f := range strings.Split(o, ",") {
-		if f = strings.TrimSpace(f); f == "bind" || f == "rbind" {
-			bind = true
+	if len(v.DriverOpts) == 0 {
+		return
+	}
+	bad := func(format string, args ...any) {
+		c.add("", RuleVolumeDriverOpts, fmt.Sprintf("volume %q ", name)+fmt.Sprintf(format, args...))
+	}
+	for _, k := range sortedKeys(v.DriverOpts) {
+		if k != "type" && k != "o" && k != "device" && k != "size" {
+			bad("uses the driver option %q", k)
 		}
 	}
-	if !bind {
-		return
-	}
+	typ := strings.ToLower(strings.TrimSpace(v.DriverOpts["type"]))
 	dev := v.DriverOpts["device"]
-	if dev == "" {
-		c.add("", RuleVolumeDriverOpts, fmt.Sprintf("volume %q is a bind volume without a device", name))
+	if isBindVolume(v) {
+		if dev == "" {
+			bad("is a bind volume without a device")
+			return
+		}
+		c.contained("", RuleVolumeDriverOpts, fmt.Sprintf("volume %q device", name), dev)
+		r, _ := resolvePath(dev)
+		if filepath.IsAbs(dev) && touchesEngineSocketVia(dev, r) {
+			c.add("", RuleDockerSocket, fmt.Sprintf("volume %q device exposes the container engine socket", name))
+		}
 		return
 	}
-	c.contained("", RuleVolumeDriverOpts, fmt.Sprintf("volume %q device", name), dev)
-	r, _ := resolvePath(dev)
-	if filepath.IsAbs(dev) && touchesEngineSocketVia(dev, r) {
-		c.add("", RuleDockerSocket, fmt.Sprintf("volume %q device exposes the container engine socket", name))
+	switch typ {
+	case "tmpfs":
+	case "nfs", "nfs4":
+		if !strings.HasPrefix(dev, ":") {
+			bad("has an NFS device %q that does not start with \":\"", dev)
+		}
+	case "":
+		if dev != "" || v.DriverOpts["o"] != "" {
+			bad("sets mount options without a type")
+		}
+	default:
+		bad("mounts a %q filesystem; only tmpfs, nfs and binds inside the project are allowed", typ)
 	}
+}
+
+// isBindVolume reports whether a local volume is a bind mount in disguise.
+func isBindVolume(v *Volume) bool {
+	switch strings.ToLower(strings.TrimSpace(v.DriverOpts["type"])) {
+	case "none", "bind":
+		return true
+	}
+	for _, f := range strings.Split(strings.ToLower(v.DriverOpts["o"]), ",") {
+		if f = strings.TrimSpace(f); f == "bind" || f == "rbind" {
+			return true
+		}
+	}
+	return false
+}
+
+// engineNetworks exist on every Docker host and belong to no project.
+var engineNetworks = map[string]bool{"host": true, "bridge": true, "none": true, "default": true, "ingress": true, "docker_gwbridge": true}
+
+// bridgeOptions are the bridge driver options that only tune the project's own
+// network.
+var bridgeOptions = map[string]bool{
+	"com.docker.network.bridge.enable_icc":           true,
+	"com.docker.network.bridge.enable_ip_masquerade": true,
+	"com.docker.network.bridge.host_binding_ipv4":    true,
+	"com.docker.network.container_iface_prefix":      true,
+	"com.docker.network.driver.mtu":                  true,
+	"com.docker.network.enable_ipv4":                 true,
+	"com.docker.network.enable_ipv6":                 true,
+}
+
+func (c *checker) network(key string, n *Network) {
+	if n == nil {
+		return
+	}
+	name := n.Name
+	if name == "" {
+		name = key
+	}
+	switch {
+	case (n.External || n.Name != "") && engineNetworks[strings.ToLower(name)]:
+		c.add("", RuleExternalNetwork, fmt.Sprintf("network %q is the engine's own %q network", key, name))
+		return
+	case n.External && !slices.Contains(c.opts.AllowedNetworks, name):
+		c.add("", RuleExternalNetwork, fmt.Sprintf("network %q is external; an operator must list %q in deploys.allowed_networks", key, name))
+		return
+	case n.External:
+		return // already exists: its driver settings are the operator's
+	}
+	if n.Driver != "" && n.Driver != "bridge" {
+		c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses driver %q; only bridge is allowed", key, n.Driver))
+	}
+	if n.IPAMDriver != "" && n.IPAMDriver != "default" {
+		c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses the IPAM driver %q", key, n.IPAMDriver))
+	}
+	for _, k := range sortedKeys(n.DriverOpts) {
+		if !bridgeOptions[k] {
+			c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses the driver option %q", key, k))
+		}
+	}
+}
+
+// logDrivers are the log drivers that need nothing from the host but the
+// address given in their options.
+var logDrivers = map[string]bool{
+	"": true, "none": true, "json-file": true, "local": true, "journald": true,
+	"syslog": true, "gelf": true, "fluentd": true, "splunk": true,
+}
+
+func (c *checker) logging(service string, s *Service) {
+	if !logDrivers[s.LogDriver] {
+		c.add(service, RuleLogging, fmt.Sprintf("log driver %q is not allowed", s.LogDriver))
+	}
+	for _, k := range sortedKeys(s.LogOptions) {
+		v := strings.ToLower(strings.TrimSpace(s.LogOptions[k]))
+		if strings.HasPrefix(v, "/") || strings.HasPrefix(v, "unix") || strings.HasPrefix(v, "file:") {
+			c.add(service, RuleLogging, fmt.Sprintf("logging option %q names a host path or socket", k))
+		}
+	}
+}
+
+func (c *checker) build(service string, b *Build) {
+	if b.Privileged {
+		c.add(service, RuleBuildHostAccess, "build.privileged is not allowed")
+	}
+	for _, e := range b.Entitlements {
+		c.add(service, RuleBuildHostAccess, fmt.Sprintf("build.entitlements %q is not allowed", e))
+	}
+	switch strings.ToLower(strings.TrimSpace(b.Network)) {
+	case "", "default", "none":
+	default:
+		c.add(service, RuleBuildHostAccess, fmt.Sprintf("build.network: %s is not allowed", b.Network))
+	}
+	for _, e := range b.Cache {
+		if !safeCache(e) {
+			c.add(service, RuleBuildCache, fmt.Sprintf("build cache %q is not an image, registry or inline cache", e))
+		}
+	}
+}
+
+// safeCache accepts a cache entry that is an image reference or a list of
+// key=value fields whose only type is registry or inline.
+func safeCache(entry string) bool {
+	if !strings.Contains(entry, "=") {
+		return true
+	}
+	types := 0
+	for _, f := range strings.Split(entry, ",") {
+		k, v, _ := strings.Cut(f, "=")
+		k, v = strings.ToLower(strings.Trim(k, " \"")), strings.ToLower(strings.Trim(v, " \""))
+		if k == "type" {
+			if types++; v != "registry" && v != "inline" {
+				return false
+			}
+		}
+	}
+	return types == 1
+}
+
+// nestedBinds reports host paths a container of the project could replace
+// before the engine mounts them again (see [RuleNestedBind]).
+func (c *checker) nestedBinds() {
+	type use struct{ service, what, path string }
+	var uses []use
+	var writable []string
+	for _, name := range sortedKeys(c.p.Services) {
+		s := c.p.Services[name]
+		if s == nil {
+			continue
+		}
+		for _, m := range s.Volumes {
+			if (m.Type != "bind" && m.Type != "volume") || !filepath.IsAbs(m.Source) {
+				continue
+			}
+			uses = append(uses, use{name, "bind source", filepath.Clean(m.Source)})
+			if real, err := resolvePath(m.Source); err == nil && !m.ReadOnly {
+				writable = append(writable, real)
+			}
+		}
+	}
+	for _, name := range sortedKeys(c.p.Volumes) {
+		v := c.p.Volumes[name]
+		if v == nil || !isBindVolume(v) || !filepath.IsAbs(v.DriverOpts["device"]) {
+			continue
+		}
+		dev := v.DriverOpts["device"]
+		uses = append(uses, use{"", fmt.Sprintf("volume %q device", name), filepath.Clean(dev)})
+		if real, err := resolvePath(dev); err == nil {
+			writable = append(writable, real)
+		}
+	}
+	for _, sec := range []struct {
+		what  string
+		files map[string]*File
+	}{{"config", c.p.Configs}, {"secret", c.p.Secrets}} {
+		for _, name := range sortedKeys(sec.files) {
+			if f := sec.files[name]; f != nil && filepath.IsAbs(f.File) {
+				uses = append(uses, use{"", fmt.Sprintf("%s %q file", sec.what, name), filepath.Clean(f.File)})
+			}
+		}
+	}
+	for _, u := range uses {
+		// The path as written matters, not where it leads: replacing any
+		// component below the writable directory redirects it.
+		for _, w := range writable {
+			if c.replaceable(w, u.path) {
+				c.add(u.service, RuleNestedBind, fmt.Sprintf("%s %q is inside %q, which the project mounts writable; mount that directory read-only or keep the two apart", u.what, u.path, w))
+				break
+			}
+		}
+	}
+}
+
+// replaceable reports whether path, or a symlink on the way to it, lies
+// strictly below the resolved directory dir.
+func (c *checker) replaceable(dir, path string) bool {
+	paths := symlinkTrail(path)
+	if real, err := resolvePath(path); err == nil {
+		paths = append(paths, real)
+	}
+	// The project root may itself be reached through a symlink.
+	if real, err := resolvePath(filepath.Dir(path)); err == nil {
+		paths = append(paths, filepath.Join(real, filepath.Base(path)))
+	}
+	for _, p := range paths {
+		if p != dir && within(dir, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) buildContext(service, what, ctx string) {
@@ -308,19 +551,19 @@ func normCap(s string) string {
 	return strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(s)), "CAP_")
 }
 
-// unsafeSecurityOpt reports options that disable confinement. Both the
-// key=value and legacy key:value spellings are recognised.
+// unsafeSecurityOpt reports every option but the ones that can only keep or
+// tighten the engine's default confinement. Both the key=value and legacy
+// key:value spellings are recognised.
 func unsafeSecurityOpt(o string) bool {
 	n := strings.ToLower(strings.Join(strings.Fields(o), ""))
 	if !strings.Contains(n, "=") {
 		n = strings.Replace(n, ":", "=", 1)
 	}
 	switch n {
-	case "seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined",
-		"no-new-privileges=false", "label=disable", "label=type:spc_t":
-		return true
+	case "no-new-privileges", "no-new-privileges=true", "seccomp=builtin", "apparmor=docker-default":
+		return false
 	}
-	return false
+	return !strings.HasPrefix(n, "label=level:")
 }
 
 // allowedKiLabels are the only `ki.` labels a project may set.

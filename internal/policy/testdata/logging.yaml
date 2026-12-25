@@ -1,0 +1,7 @@
+name: t
+services:
+  a:
+    image: alpine
+    logging:
+      driver: syslog
+      options: { syslog-address: "unixgram:///run/host.sock" }

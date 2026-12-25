@@ -105,6 +105,15 @@ type Info struct {
 	Arch       string `json:"arch"`
 }
 
+// ResourceKind is a kind of engine resource projects share a namespace in.
+type ResourceKind string
+
+// Kinds of Runtime.ResourceLabels.
+const (
+	KindNetwork ResourceKind = "network"
+	KindVolume  ResourceKind = "volume"
+)
+
 // PruneReport counts the resources PruneProject removed.
 //
 // KeptVolumes names the anonymous volumes of the removed containers that were
@@ -168,6 +177,9 @@ type Runtime interface {
 	// Logs calls fn for every log line; it returns when the stream ends, fn
 	// returns an error, or ctx is cancelled.
 	Logs(ctx context.Context, id string, opts LogOptions, fn func(LogLine) error) error
+	// ResourceLabels returns the labels of the network or volume with exactly
+	// this name (never nil), or ErrNotFound.
+	ResourceLabels(ctx context.Context, kind ResourceKind, name string) (map[string]string, error)
 	// PruneProject force-removes every container, then network, then (when
 	// volumes is set) volume carrying both LabelManaged=true and
 	// LabelProject=project. An empty project is rejected without touching the

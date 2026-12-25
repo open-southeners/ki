@@ -172,6 +172,10 @@ type fakeRT struct {
 	health  string
 	exit    int
 	none    bool
+	// owners maps "volume/x" and "network/x" to the labels of existing
+	// resources; ownErr fails the lookup.
+	owners map[string]map[string]string
+	ownErr error
 }
 
 func newRT() *fakeRT { return &fakeRT{state: "running"} }
@@ -199,6 +203,18 @@ func (f *fakeRT) Inspect(_ context.Context, id string) (runtime.ContainerDetail,
 	defer f.mu.Unlock()
 	return runtime.ContainerDetail{Container: runtime.Container{ID: id, State: f.state, Service: "web"},
 		Health: f.health, ExitCode: f.exit}, nil
+}
+
+func (f *fakeRT) ResourceLabels(_ context.Context, kind runtime.ResourceKind, name string) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ownErr != nil {
+		return nil, f.ownErr
+	}
+	if l, ok := f.owners[string(kind)+"/"+name]; ok {
+		return l, nil
+	}
+	return nil, runtime.ErrNotFound
 }
 
 func (f *fakeRT) PruneProject(context.Context, string, bool) (runtime.PruneReport, error) {

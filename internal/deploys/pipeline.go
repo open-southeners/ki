@@ -142,7 +142,20 @@ func (m *Manager) run(j *job, p *store.Project, dir string) *stepError {
 	if err != nil {
 		return fail(ReasonComposeInvalid, "%v", err)
 	}
-	if vs := policy.Check(dir, proj, m.policyOptions(p)); len(vs) > 0 {
+	vs := policy.Check(dir, proj, m.policyOptions(p))
+	if len(vs) == 0 {
+		if vs, err = m.foreignResources(ctx, slug, proj); err != nil {
+			if ctx.Err() != nil {
+				return &stepError{}
+			}
+			if errors.Is(err, runtime.ErrUnavailable) {
+				return fail(ReasonRuntimeUnavailable, "container runtime unavailable")
+			}
+			m.log.Error("deploy resource owners", "deploy", j.d.ID, "err", err)
+			return fail(ReasonInternal, "cannot inspect the project's networks and volumes")
+		}
+	}
+	if len(vs) > 0 {
 		for _, v := range vs {
 			m.agent(j, "policy violation: %s %s: %s", v.Service, v.Rule, v.Detail)
 		}
@@ -289,7 +302,7 @@ const composeFileName = "compose.yaml"
 
 // policyOptions returns the policy options of p's deploys.
 func (m *Manager) policyOptions(p *store.Project) policy.Options {
-	return policy.Options{NoBuild: isCompose(p)}
+	return policy.Options{NoBuild: isCompose(p), AllowedNetworks: m.opts.AllowedNetworks}
 }
 
 // fetch checks out the target into dir and writes .env. It returns the

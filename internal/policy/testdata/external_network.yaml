@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    image: alpine
+networks:
+  default:
+    name: host
+    external: true

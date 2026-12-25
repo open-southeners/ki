@@ -1,0 +1,9 @@
+name: t
+services:
+  a:
+    image: alpine
+    networks: [lan]
+networks:
+  lan:
+    driver: macvlan
+    driver_opts: { parent: eth0 }

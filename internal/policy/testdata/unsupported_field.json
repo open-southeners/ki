@@ -1,0 +1,36 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "external_links": [
+        "shop-db-1:db"
+      ],
+      "annotations": {
+        "run.oci.keep_original_groups": "1"
+      },
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      }
+    },
+    "b": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "models": {
+        "m": null
+      },
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

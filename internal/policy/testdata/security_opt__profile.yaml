@@ -1,0 +1,5 @@
+name: t
+services:
+  a:
+    image: alpine
+    security_opt: ["seccomp=./allow-all.json", "apparmor=chrome", "writable-cgroups=true"]

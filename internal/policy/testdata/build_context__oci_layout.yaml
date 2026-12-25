@@ -1,0 +1,6 @@
+name: t
+services:
+  a:
+    build:
+      context: .
+      additional_contexts: { base: "oci-layout:///var/lib/other" }

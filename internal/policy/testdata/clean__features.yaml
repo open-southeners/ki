@@ -1,0 +1,113 @@
+# Everything here is ordinary and must keep passing the allowlist.
+name: shop
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+services:
+  web:
+    <<: *common
+    build:
+      context: ./web
+      dockerfile: docker/Dockerfile
+      target: prod
+      args: { NODE_ENV: production }
+      labels: { a: b }
+      tags: ["shop/web:1"]
+      network: none
+      cache_from: ["shop/web:cache", "type=registry,ref=shop/web:cache"]
+      cache_to: ["type=inline"]
+      additional_contexts: { base: "docker-image://alpine:3" }
+      secrets: [npm]
+      shm_size: 64m
+      ulimits: { nofile: 1024 }
+      platforms: [linux/amd64]
+      pull: true
+    image: shop/web:1
+    container_name: shop-web
+    hostname: web
+    init: true
+    user: "1000:1000"
+    group_add: ["1001"]
+    working_dir: /app
+    entrypoint: ["/entry"]
+    command: ["serve"]
+    environment: { A: "1" }
+    env_file: [app.env]
+    expose: ["80"]
+    ports: ["127.0.0.1:8080:80", "8443:443/udp"]
+    networks:
+      front: { aliases: [www], ipv4_address: 172.30.0.5, priority: 10 }
+      back: {}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    dns: [1.1.1.1]
+    dns_search: [example.com]
+    dns_opt: [ndots:1]
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "true"], interval: 5s, timeout: 3s, retries: 3, start_period: 10s }
+    read_only: true
+    tmpfs: ["/run:size=1m"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true", "apparmor=docker-default"]
+    sysctls: { net.core.somaxconn: 1024 }
+    ulimits: { nofile: { soft: 1024, hard: 2048 } }
+    stop_grace_period: 30s
+    stop_signal: SIGTERM
+    shm_size: 128m
+    mem_limit: 512m
+    mem_reservation: 128m
+    memswap_limit: 1g
+    cpus: 1.5
+    cpu_shares: 512
+    pids_limit: 200
+    oom_score_adj: 100
+    platform: linux/amd64
+    pull_policy: always
+    stdin_open: true
+    tty: true
+    labels: { ki.expose.port: "80", ki.expose.domains: shop.example.com }
+    profiles: [""]
+    configs: [{ source: conf, target: /etc/conf, mode: 0440 }]
+    secrets: [{ source: key, target: key, uid: "1000", mode: 0400 }]
+    post_start: [{ command: ["warm"], user: root, working_dir: /app, environment: ["X=1"] }]
+    pre_stop: [{ command: ["drain"] }]
+    volumes:
+      - { type: bind, source: ./public, target: /public, read_only: true, bind: { create_host_path: true, selinux: z } }
+      - { type: volume, source: cache, target: /cache, volume: { nocopy: true, subpath: web } }
+      - { type: tmpfs, target: /tmp, tmpfs: { size: 1000000, mode: 0700 } }
+    deploy:
+      replicas: 1
+      restart_policy: { condition: on-failure, max_attempts: 3 }
+      update_config: { parallelism: 1 }
+      resources:
+        limits: { cpus: "1.5", memory: 512M, pids: 200 }
+        reservations: { cpus: "0.25", memory: 128M }
+    develop: { watch: [{ path: ./web, action: rebuild }] }
+  db:
+    <<: *common
+    image: postgres:16
+    networks: [back]
+    volumes: ["dbdata:/var/lib/postgresql/data", "scratch:/scratch", "share:/share", "local:/local"]
+  job:
+    image: alpine
+    network_mode: none
+volumes:
+  dbdata: { name: my-db-data, labels: { a: b } }
+  cache: {}
+  scratch: { driver_opts: { type: tmpfs, device: tmpfs, o: "size=10m,uid=1000" } }
+  share: { driver_opts: { type: nfs, o: "addr=10.0.0.5,rw", device: ":/exports/x" } }
+  local: { driver_opts: { type: none, o: bind, device: "${PWD}/local" } }
+networks:
+  front:
+    driver: bridge
+    name: shop-front
+    driver_opts: { com.docker.network.driver.mtu: "1400" }
+    ipam: { config: [{ subnet: 172.30.0.0/24, gateway: 172.30.0.1 }] }
+  back: { internal: true, labels: { a: b } }
+configs:
+  conf: { content: "x" }
+secrets:
+  npm: { environment: NPM_TOKEN }
+  key: { file: ./secrets/key }

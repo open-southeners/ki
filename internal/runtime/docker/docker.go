@@ -331,6 +331,32 @@ func (d *Docker) PruneProject(ctx context.Context, project string, volumes bool)
 	return rep, nil
 }
 
+// ResourceLabels returns the labels of the network or volume called name
+// (never nil), or runtime.ErrNotFound.
+func (d *Docker) ResourceLabels(ctx context.Context, kind runtime.ResourceKind, name string) (map[string]string, error) {
+	var labels map[string]string
+	switch kind {
+	case runtime.KindVolume:
+		v, err := d.cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+		if err != nil {
+			return nil, mapErr(err, name)
+		}
+		labels = v.Volume.Labels
+	case runtime.KindNetwork:
+		n, err := d.cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+		if err != nil {
+			return nil, mapErr(err, name)
+		}
+		labels = n.Network.Labels
+	default:
+		return nil, fmt.Errorf("docker: unknown resource kind %q", kind)
+	}
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return labels, nil
+}
+
 // anonymousVolumes returns the names of the anonymous volumes mounted into a
 // container. A container or volume that no longer exists yields nothing.
 func (d *Docker) anonymousVolumes(ctx context.Context, id string) ([]string, error) {

@@ -279,18 +279,20 @@ func TestWebhooksDeploysDefaults(t *testing.T) {
 
 func TestWebhooksDeploysEnv(t *testing.T) {
 	cfg, err := LoadWithEnv(filepath.Join(t.TempDir(), "nope.yaml"), envMap(map[string]string{
-		"KI_DOCKER_CLI":              "/usr/local/bin/docker",
-		"KI_WEBHOOKS_LISTEN":         "127.0.0.1:8090",
-		"KI_WEBHOOKS_MAX_BODY_BYTES": "1024",
-		"KI_DEPLOYS_HEALTH_TIMEOUT":  "90s",
-		"KI_DEPLOYS_KEEP":            "7",
-		"KI_DEPLOYS_LOG_MAX_BYTES":   "2048",
+		"KI_DOCKER_CLI":               "/usr/local/bin/docker",
+		"KI_WEBHOOKS_LISTEN":          "127.0.0.1:8090",
+		"KI_WEBHOOKS_MAX_BODY_BYTES":  "1024",
+		"KI_DEPLOYS_HEALTH_TIMEOUT":   "90s",
+		"KI_DEPLOYS_KEEP":             "7",
+		"KI_DEPLOYS_ALLOWED_NETWORKS": "proxy, mail",
+		"KI_DEPLOYS_LOG_MAX_BYTES":    "2048",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Docker.CLI != "/usr/local/bin/docker" || cfg.Webhooks.Listen != "127.0.0.1:8090" ||
 		cfg.Webhooks.MaxBodyBytes != 1024 || cfg.Deploys.HealthTimeout != 90*time.Second ||
+		!reflect.DeepEqual(cfg.Deploys.AllowedNetworks, []string{"proxy", "mail"}) ||
 		cfg.Deploys.Keep != 7 || cfg.Deploys.LogMaxBytes != 2048 {
 		t.Fatalf("cfg = %+v %+v %+v", cfg.Docker, cfg.Webhooks, cfg.Deploys)
 	}
@@ -329,6 +331,7 @@ func TestWebhooksDeploysValidation(t *testing.T) {
 		}, "together"},
 		{"zero body", func(c *Config) { c.Webhooks.Listen = "127.0.0.1:8090"; c.Webhooks.MaxBodyBytes = 0 }, "max_body_bytes"},
 		{"zero health timeout", func(c *Config) { c.Deploys.HealthTimeout = 0 }, "health_timeout"},
+		{"bad allowed network", func(c *Config) { c.Deploys.AllowedNetworks = []string{"container:x"} }, "allowed_networks"},
 		{"zero keep", func(c *Config) { c.Deploys.Keep = 0 }, "deploys.keep"},
 		{"zero log max", func(c *Config) { c.Deploys.LogMaxBytes = 0 }, "log_max_bytes"},
 		{"empty cli", func(c *Config) { c.Docker.CLI = "" }, "docker.cli"},
@@ -360,6 +363,9 @@ func TestExampleConfig(t *testing.T) {
 	}
 	if len(cfg.Monitor.DiskPaths) == 0 {
 		cfg.Monitor.DiskPaths = nil
+	}
+	if len(cfg.Deploys.AllowedNetworks) == 0 {
+		cfg.Deploys.AllowedNetworks = nil
 	}
 	if !reflect.DeepEqual(*cfg, Default()) {
 		t.Fatalf("example config differs from defaults:\n got %+v\nwant %+v", *cfg, Default())

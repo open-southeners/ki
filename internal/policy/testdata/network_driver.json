@@ -1,0 +1,23 @@
+{
+  "name": "t",
+  "networks": {
+    "lan": {
+      "name": "t_lan",
+      "driver": "macvlan",
+      "driver_opts": {
+        "parent": "eth0"
+      },
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "lan": null
+      }
+    }
+  }
+}

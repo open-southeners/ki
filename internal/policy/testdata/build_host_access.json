@@ -1,0 +1,27 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "networks": {
+        "default": null
+      },
+      "build": {
+        "context": "@ROOT@",
+        "dockerfile": "Dockerfile",
+        "entitlements": [
+          "security.insecure"
+        ],
+        "network": "host",
+        "privileged": true
+      }
+    }
+  }
+}

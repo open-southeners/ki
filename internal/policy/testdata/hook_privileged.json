@@ -1,0 +1,28 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "post_start": [
+        {
+          "command": [
+            "id"
+          ],
+          "user": "root",
+          "privileged": true
+        }
+      ],
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

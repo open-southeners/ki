@@ -269,6 +269,22 @@ func TestFailureStages(t *testing.T) {
 		{"policy", func(f *fixture) {
 			f.comp.model = `{"services":{"web":{"image":"x","privileged":true},"db":{"image":"y","network_mode":"host"}}}`
 		}, ReasonPolicyViolation, StagePolicy, "2 policy violation(s)", 2},
+		{"other project's volume and network", func(f *fixture) {
+			f.comp.model = `{"services":{"web":{"image":"x"}},"networks":{"n":{"name":"shop_default"}},"volumes":{"v":{"name":"shop_db"}}}`
+			f.rt.set(func(r *fakeRT) {
+				r.owners = map[string]map[string]string{
+					"volume/shop_db":       {"ki.project": "shop", "com.docker.compose.project": "shop"},
+					"network/shop_default": {},
+				}
+			})
+		}, ReasonPolicyViolation, StagePolicy, "2 policy violation(s)", 2},
+		{"external network", func(f *fixture) {
+			f.comp.model = `{"services":{"web":{"image":"x"}},"networks":{"n":{"name":"proxy","external":true}}}`
+		}, ReasonPolicyViolation, StagePolicy, "1 policy violation(s)", 1},
+		{"runtime unavailable at policy", func(f *fixture) {
+			f.comp.model = `{"services":{"web":{"image":"x"}},"volumes":{"v":{}}}`
+			f.rt.set(func(r *fakeRT) { r.ownErr = runtime.ErrUnavailable })
+		}, ReasonRuntimeUnavailable, StagePolicy, "", 0},
 		{"pull", func(f *fixture) {
 			f.comp.pullErr = &compose.Error{Op: "pull", Err: errors.New("exit status 1"), Stderr: "pull access denied"}
 		}, ReasonPullFailed, StagePull, "pull access denied", 0},

@@ -86,6 +86,10 @@ func (f *fakeRuntime) Remove(_ context.Context, id string, force bool) error {
 	return f.id(fmt.Sprintf("remove(%v)", force), id)
 }
 
+func (f *fakeRuntime) ResourceLabels(context.Context, runtime.ResourceKind, string) (map[string]string, error) {
+	return nil, runtime.ErrNotFound
+}
+
 func (f *fakeRuntime) PruneProject(_ context.Context, project string, volumes bool) (runtime.PruneReport, error) {
 	return runtime.PruneReport{}, f.record(fmt.Sprintf("prune(%v) %s", volumes, project))
 }

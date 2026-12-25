@@ -1,0 +1,25 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "logging": {
+        "driver": "syslog",
+        "options": {
+          "syslog-address": "unixgram:///run/host.sock"
+        }
+      },
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

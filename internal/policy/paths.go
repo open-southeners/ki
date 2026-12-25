@@ -77,10 +77,14 @@ func touchesEngineSocket(p string) bool {
 	return false
 }
 
+// remoteContexts are the schemes of build contexts BuildKit fetches itself.
+// Others (oci-layout, file, ...) name host paths.
+var remoteContexts = map[string]bool{"https": true, "http": true, "git": true, "ssh": true, "docker-image": true}
+
 // isRemoteContext reports whether a build context is not a local path.
 func isRemoteContext(c string) bool {
-	if i := strings.Index(c, "://"); i > 0 {
-		return true
+	if scheme, _, ok := strings.Cut(c, "://"); ok {
+		return remoteContexts[strings.ToLower(scheme)]
 	}
 	return strings.HasPrefix(c, "git@") || strings.HasPrefix(c, "service:")
 }

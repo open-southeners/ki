@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    image: alpine
+    volumes: [".:/app"]
+  b:
+    image: nginx
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]

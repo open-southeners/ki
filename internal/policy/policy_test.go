@@ -45,6 +45,13 @@ func TestCleanFixturePasses(t *testing.T) {
 	}
 }
 
+func TestFeaturesFixturePasses(t *testing.T) {
+	p, root := loadFixture(t, "clean__features")
+	if vs := Check(root, p, Options{}); len(vs) != 0 {
+		t.Fatalf("violations: %+v", vs)
+	}
+}
+
 func TestRuleFixtures(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.json")
 	if err != nil {
@@ -53,7 +60,7 @@ func TestRuleFixtures(t *testing.T) {
 	covered := map[string]bool{}
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".json")
-		if name == "clean" {
+		if strings.HasPrefix(name, "clean") {
 			continue
 		}
 		rule, _, _ := strings.Cut(name, "__") // <rule>[__<variant>]
@@ -72,7 +79,7 @@ func TestRuleFixtures(t *testing.T) {
 		})
 	}
 	for _, rule := range Rules {
-		if rule != RuleProjectRoot && rule != RuleUnparseable && rule != RuleBuildNotAllowed && !covered[rule] {
+		if rule != RuleProjectRoot && rule != RuleUnparseable && rule != RuleBuildNotAllowed && rule != RuleForeignResource && !covered[rule] {
 			t.Errorf("rule %q has no fixture", rule)
 		}
 	}
@@ -224,7 +231,8 @@ func TestServiceRuleVariants(t *testing.T) {
 		{"net service unknown", Service{NetworkMode: "service:zzz"}, []string{RuleNetworkMode}},
 		{"net none", Service{NetworkMode: "none"}, nil},
 		{"net bridge", Service{NetworkMode: "bridge"}, nil},
-		{"net custom", Service{NetworkMode: "mynet"}, nil},
+		{"net custom", Service{NetworkMode: "mynet"}, []string{RuleNetworkMode}},
+		{"net default", Service{NetworkMode: "default"}, nil},
 		{"pid host", Service{Pid: "host"}, []string{RulePid}},
 		{"pid container", Service{Pid: "container:x"}, []string{RulePid}},
 		{"pid service ok", Service{Pid: "service:b"}, nil},
@@ -274,13 +282,14 @@ func TestServiceRuleVariants(t *testing.T) {
 func TestSecurityOpt(t *testing.T) {
 	bad := []string{"seccomp=unconfined", "seccomp:unconfined", "SECCOMP=Unconfined", "apparmor=unconfined",
 		"label=disable", "label:disable", "label=type:spc_t", "systempaths=unconfined",
-		"no-new-privileges=false", "no-new-privileges:false", " seccomp = unconfined "}
+		"no-new-privileges=false", "no-new-privileges:false", " seccomp = unconfined ",
+		"seccomp=/etc/profile.json", "apparmor=chrome", "label=user:u", "label=type:container_t", "writable-cgroups=true", "future-option"}
 	for _, o := range bad {
 		if got := rulesOf(check(t, Service{SecurityOpt: []string{o}}, Options{})); !reflect.DeepEqual(got, []string{RuleSecurityOpt}) {
 			t.Errorf("%q: rules = %v", o, got)
 		}
 	}
-	ok := []string{"no-new-privileges=true", "no-new-privileges", "seccomp=/etc/profile.json", "apparmor=docker-default", "label=user:u"}
+	ok := []string{"no-new-privileges=true", "no-new-privileges", "seccomp=builtin", "apparmor=docker-default", "label=level:s0:c1,c2"}
 	for _, o := range ok {
 		if got := check(t, Service{SecurityOpt: []string{o}}, Options{}); len(got) != 0 {
 			t.Errorf("%q: unexpected %+v", o, got)
@@ -598,5 +607,165 @@ func TestNoBuildOption(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("NoBuild did not report build_not_allowed")
+	}
+}
+
+func TestUnsupportedFields(t *testing.T) {
+	for name, tt := range map[string]struct {
+		model string
+		want  string // the key named by the only violation; "" means none
+	}{
+		"future top-level key": {`{"daemons":{"x":{"a":1}}}`, "daemons"},
+		"future service key":   {`{"services":{"a":{"host_exec":["id"]}}}`, "host_exec"},
+		"future build key":     {`{"services":{"a":{"build":{"context":"https://x/y","host":true}}}}`, "build.host"},
+		"future deploy key":    {`{"services":{"a":{"deploy":{"resources":{"reservations":{"generic_resources":[1]}}}}}}`, "deploy.resources.reservations.generic_resources"},
+		"future hook key":      {`{"services":{"a":{"pre_stop":[{"command":["x"]},{"cap_add":["ALL"]}]}}}`, "pre_stop[1].cap_add"},
+		"future mount key":     {`{"services":{"a":{"volumes":[{"type":"volume","source":"v","target":"/x","volume":{"driver":"x"}}]}}}`, "volumes[0].volume.driver"},
+		"future volume key":    {`{"volumes":{"v":{"driver_config":{"x":1}}}}`, "volumes.v.driver_config"},
+		"future network key":   {`{"networks":{"n":{"config_from":"x"}}}`, "networks.n.config_from"},
+		"future secret key":    {`{"secrets":{"s":{"driver":"x"}}}`, "secrets.s.driver"},
+		"case matters":         {`{"services":{"a":{"Image":"x"}}}`, "Image"},
+		"unset values":         {`{"services":{"a":{"x_new":null,"y_new":[],"z_new":{},"s_new":"","b_new":false}}}`, ""},
+		"extensions":           {`{"x-top":1,"services":{"a":{"x-any":{"privileged":true}}},"volumes":{"v":{"x-y":1}}}`, ""},
+		"pre_start":            {`{"services":{"a":{"pre_start":[{"image":"x","privileged":true}]}}}`, "pre_start"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := ParseCompose([]byte(tt.model))
+			if err != nil {
+				t.Fatal(err)
+			}
+			vs := Check(t.TempDir(), p, Options{})
+			if tt.want == "" {
+				if len(vs) != 0 {
+					t.Fatalf("violations: %+v", vs)
+				}
+				return
+			}
+			if len(vs) != 1 || vs[0].Rule != RuleUnsupportedField || !strings.HasPrefix(vs[0].Detail, tt.want+" ") {
+				t.Fatalf("violations = %+v, want only %q", vs, tt.want)
+			}
+		})
+	}
+}
+
+func TestAllowedNetworks(t *testing.T) {
+	opts := Options{AllowedNetworks: []string{"proxy", "host", "bridge"}}
+	root := t.TempDir()
+	for name, tt := range map[string]struct {
+		n    Network
+		want []string
+	}{
+		"listed":                {Network{Name: "proxy", External: true}, nil},
+		"not listed":            {Network{Name: "shop_default", External: true}, []string{RuleExternalNetwork}},
+		"key is the name":       {Network{External: true}, []string{RuleExternalNetwork}},
+		"host even when listed": {Network{Name: "host", External: true}, []string{RuleExternalNetwork}},
+		"host without external": {Network{Name: "host"}, []string{RuleExternalNetwork}},
+		"own":                   {Network{Name: "app_n", Driver: "bridge"}, nil},
+		"ipam plugin":           {Network{IPAMDriver: "x"}, []string{RuleNetworkDriver}},
+	} {
+		vs := Check(root, &Project{Networks: map[string]*Network{"n": &tt.n}}, opts)
+		if got := rulesOf(vs); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+	if got := check(t, Service{NetworkMode: "proxy"}, opts); len(got) != 0 {
+		t.Errorf("listed network_mode: %+v", got)
+	}
+	if got := rulesOf(check(t, Service{NetworkMode: "host"}, opts)); !reflect.DeepEqual(got, []string{RuleNetworkMode}) {
+		t.Errorf("host network_mode: %v", got)
+	}
+}
+
+func TestVolumeDriverOptions(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	for name, tt := range map[string]struct {
+		opts map[string]string
+		bad  bool
+	}{
+		"none":           {nil, false},
+		"size":           {map[string]string{"size": "1g"}, false},
+		"tmpfs":          {map[string]string{"type": "tmpfs", "device": "tmpfs", "o": "size=1m"}, false},
+		"nfs":            {map[string]string{"type": "nfs", "device": ":/x", "o": "addr=10.0.0.1"}, false},
+		"nfs as bind":    {map[string]string{"type": "nfs", "device": "/etc", "o": "addr=10.0.0.1,bind"}, true},
+		"nfs host path":  {map[string]string{"type": "nfs", "device": "/etc", "o": "addr=10.0.0.1"}, true},
+		"tmpfs as bind":  {map[string]string{"type": "tmpfs", "device": "/etc", "o": "BIND"}, true},
+		"bind inside":    {map[string]string{"type": "none", "device": root + "/d", "o": "bind"}, false},
+		"bind outside":   {map[string]string{"type": "none", "device": "/etc", "o": "bind"}, true},
+		"cifs":           {map[string]string{"type": "cifs", "device": "//h/x", "o": "credentials=/etc/x"}, true},
+		"disk":           {map[string]string{"type": "btrfs", "device": "/dev/sda1"}, true},
+		"untyped device": {map[string]string{"device": "/dev/sda1"}, true},
+		"unknown option": {map[string]string{"mountpoint": "/etc"}, true},
+	} {
+		vs := Check(root, &Project{Volumes: map[string]*Volume{"v": {DriverOpts: tt.opts}}}, Options{})
+		if (len(vs) > 0) != tt.bad {
+			t.Errorf("%s: %+v", name, vs)
+		}
+		for _, v := range vs {
+			if v.Rule != RuleVolumeDriverOpts {
+				t.Errorf("%s: rule %s", name, v.Rule)
+			}
+		}
+	}
+}
+
+func TestBuildCacheAndContexts(t *testing.T) {
+	for entry, ok := range map[string]bool{
+		"shop/web:cache": true, "type=registry,ref=x/y": true, "type=inline": true, "ref=x,type=registry": true,
+		"type=local,src=/x": false, "TYPE=LOCAL,dest=/x": false, ` "type"="local",dest=/x`: false,
+		"src=/x": false, "type=registry,type=local,src=/x": false, "type=gha": false, "type=s3,bucket=b": false,
+	} {
+		if safeCache(entry) != ok {
+			t.Errorf("safeCache(%q) = %v", entry, !ok)
+		}
+	}
+	for ctx, remote := range map[string]bool{
+		"https://github.com/a/b.git": true, "docker-image://alpine": true, "git@github.com:a/b": true,
+		"oci-layout:///var/x": false, "file:///etc": false, "/etc": false, "local://x": false,
+	} {
+		if isRemoteContext(ctx) != remote {
+			t.Errorf("isRemoteContext(%q) = %v", ctx, !remote)
+		}
+	}
+}
+
+func TestNestedBinds(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	for _, d := range []string{"data/sub", "conf"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("data/sub", filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	bind := func(src string, ro bool) Mount {
+		return Mount{Type: "bind", Source: filepath.Join(root, src), Target: "/x", ReadOnly: ro}
+	}
+	for name, tt := range map[string]struct {
+		a, b    []Mount
+		volumes map[string]*Volume
+		bad     int
+	}{
+		"apart":                  {a: []Mount{bind("data", false)}, b: []Mount{bind("conf", true)}},
+		"same directory twice":   {a: []Mount{bind("data", false)}, b: []Mount{bind("data", false)}},
+		"outer read-only":        {a: []Mount{bind(".", true)}, b: []Mount{bind("conf", true)}},
+		"whole project alone":    {a: []Mount{bind(".", false)}},
+		"inside the project":     {a: []Mount{bind(".", false)}, b: []Mount{bind("conf", true)}, bad: 1},
+		"same service":           {a: []Mount{bind(".", false), bind("conf", false)}, bad: 1},
+		"missing path":           {a: []Mount{bind("data", false)}, b: []Mount{bind("data/new", false)}, bad: 1},
+		"through a symlink":      {a: []Mount{bind("data", false)}, b: []Mount{bind("alias", false)}, bad: 1},
+		"prefix is not a parent": {a: []Mount{bind("data", false)}, b: []Mount{bind("database", false)}},
+		"volume device inside":   {a: []Mount{bind("data", false)}, volumes: map[string]*Volume{"v": {DriverOpts: map[string]string{"type": "none", "o": "bind", "device": filepath.Join(root, "data/sub")}}}, bad: 1},
+	} {
+		p := &Project{Services: map[string]*Service{"a": {Name: "a", Volumes: tt.a}, "b": {Name: "b", Volumes: tt.b}}, Volumes: tt.volumes}
+		vs := Check(root, p, Options{})
+		if len(vs) != tt.bad {
+			t.Errorf("%s: %+v, want %d", name, vs, tt.bad)
+		}
+		for _, v := range vs {
+			if v.Rule != RuleNestedBind {
+				t.Errorf("%s: rule %s", name, v.Rule)
+			}
+		}
 	}
 }

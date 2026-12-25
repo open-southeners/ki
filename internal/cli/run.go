@@ -157,7 +157,8 @@ func runAgent(ctx context.Context, logOut io.Writer, f *flags, configExplicit bo
 		// Same policy as the deploy pipeline (default capabilities); Validate
 		// forces NoBuild on.
 		ValidateCompose: func(ctx context.Context, project, content string) (*compose.ValidationError, error) {
-			return compose.Validate(ctx, composeRunner, filepath.Join(cfg.DataDir, "tmp"), content, project, policy.Options{})
+			return compose.Validate(ctx, composeRunner, filepath.Join(cfg.DataDir, "tmp"), content, project,
+				policy.Options{AllowedNetworks: cfg.Deploys.AllowedNetworks})
 		},
 	})
 	if err != nil {
@@ -189,18 +190,19 @@ func runAgent(ctx context.Context, logOut io.Writer, f *flags, configExplicit bo
 	})
 	defer monMgr.Close()
 	deployMgr, err := deploys.New(deploys.Options{
-		Store:         db,
-		Projects:      projSvc,
-		Git:           gitClient,
-		Compose:       composeRunner,
-		OnFinished:    func(string) { edgeMgr.Trigger(); monMgr.TriggerContainers() },
-		Runtime:       rt,
-		DataDir:       cfg.DataDir,
-		HealthTimeout: cfg.Deploys.HealthTimeout,
-		Pull:          cfg.Deploys.Pull,
-		Keep:          cfg.Deploys.Keep,
-		LogMaxBytes:   int(cfg.Deploys.LogMaxBytes),
-		Logger:        logger,
+		Store:           db,
+		Projects:        projSvc,
+		Git:             gitClient,
+		Compose:         composeRunner,
+		OnFinished:      func(string) { edgeMgr.Trigger(); monMgr.TriggerContainers() },
+		Runtime:         rt,
+		DataDir:         cfg.DataDir,
+		HealthTimeout:   cfg.Deploys.HealthTimeout,
+		Pull:            cfg.Deploys.Pull,
+		AllowedNetworks: cfg.Deploys.AllowedNetworks,
+		Keep:            cfg.Deploys.Keep,
+		LogMaxBytes:     int(cfg.Deploys.LogMaxBytes),
+		Logger:          logger,
 	})
 	if err != nil {
 		return err

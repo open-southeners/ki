@@ -90,6 +90,10 @@ type fakeRuntime struct {
 	onPrune func()
 }
 
+func (f *fakeRuntime) ResourceLabels(context.Context, runtime.ResourceKind, string) (map[string]string, error) {
+	return nil, runtime.ErrNotFound
+}
+
 func (f *fakeRuntime) PruneProject(_ context.Context, project string, volumes bool) (runtime.PruneReport, error) {
 	if f.onPrune != nil {
 		f.onPrune()

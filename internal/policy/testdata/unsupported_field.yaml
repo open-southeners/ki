@@ -1,0 +1,11 @@
+name: t
+services:
+  a:
+    image: alpine
+    annotations: { run.oci.keep_original_groups: "1" }
+    external_links: ["shop-db-1:db"]
+  b:
+    image: alpine
+    models: [m]
+models:
+  m: { model: ai/x, runtime_flags: ["--x"] }

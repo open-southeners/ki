@@ -1,0 +1,405 @@
+{
+  "configs": {
+    "conf": {
+      "name": "shop_conf",
+      "content": "x"
+    }
+  },
+  "name": "shop",
+  "networks": {
+    "back": {
+      "name": "shop_back",
+      "ipam": {},
+      "internal": true,
+      "labels": {
+        "a": "b"
+      }
+    },
+    "front": {
+      "name": "shop-front",
+      "driver": "bridge",
+      "driver_opts": {
+        "com.docker.network.driver.mtu": "1400"
+      },
+      "ipam": {
+        "config": [
+          {
+            "subnet": "172.30.0.0/24",
+            "gateway": "172.30.0.1"
+          }
+        ]
+      }
+    }
+  },
+  "secrets": {
+    "key": {
+      "name": "shop_key",
+      "file": "@ROOT@/secrets/key"
+    },
+    "npm": {
+      "name": "shop_npm",
+      "environment": "NPM_TOKEN"
+    }
+  },
+  "services": {
+    "db": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "image": "postgres:16",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "networks": {
+        "back": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "dbdata",
+          "target": "/var/lib/postgresql/data",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "scratch",
+          "target": "/scratch",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "share",
+          "target": "/share",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "local",
+          "target": "/local",
+          "volume": {}
+        }
+      ]
+    },
+    "job": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "network_mode": "none"
+    },
+    "web": {
+      "profiles": [
+        ""
+      ],
+      "deploy": {
+        "replicas": 1,
+        "update_config": {
+          "parallelism": 1
+        },
+        "resources": {
+          "limits": {
+            "cpus": 1.5,
+            "memory": "536870912",
+            "pids": 200
+          },
+          "reservations": {
+            "cpus": 0.25,
+            "memory": "134217728"
+          }
+        },
+        "restart_policy": {
+          "condition": "on-failure",
+          "max_attempts": 3
+        },
+        "placement": {}
+      },
+      "develop": {
+        "watch": [
+          {
+            "path": "@ROOT@/web",
+            "action": "rebuild",
+            "exec": {
+              "command": null
+            }
+          }
+        ]
+      },
+      "restart": "unless-stopped",
+      "container_name": "shop-web",
+      "post_start": [
+        {
+          "command": [
+            "warm"
+          ],
+          "user": "root",
+          "working_dir": "/app",
+          "environment": {
+            "X": "1"
+          }
+        }
+      ],
+      "pre_stop": [
+        {
+          "command": [
+            "drain"
+          ]
+        }
+      ],
+      "cap_add": [
+        "NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "cpus": 1.5,
+      "cpu_shares": 512,
+      "command": [
+        "serve"
+      ],
+      "configs": [
+        {
+          "source": "conf",
+          "target": "/etc/conf",
+          "mode": "0440"
+        }
+      ],
+      "dns": [
+        "1.1.1.1"
+      ],
+      "dns_opt": [
+        "ndots:1"
+      ],
+      "dns_search": [
+        "example.com"
+      ],
+      "entrypoint": [
+        "/entry"
+      ],
+      "environment": {
+        "A": "1"
+      },
+      "env_file": [
+        {
+          "path": "@ROOT@/app.env"
+        }
+      ],
+      "extra_hosts": [
+        "host.docker.internal=host-gateway"
+      ],
+      "group_add": [
+        "1001"
+      ],
+      "hostname": "web",
+      "image": "shop/web:1",
+      "init": true,
+      "labels": {
+        "ki.expose.domains": "shop.example.com",
+        "ki.expose.port": "80"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "mem_limit": "536870912",
+      "mem_reservation": "134217728",
+      "memswap_limit": "1073741824",
+      "networks": {
+        "back": {},
+        "front": {
+          "aliases": [
+            "www"
+          ],
+          "ipv4_address": "172.30.0.5",
+          "priority": 10
+        }
+      },
+      "oom_score_adj": 100,
+      "pids_limit": 200,
+      "platform": "linux/amd64",
+      "pull_policy": "always",
+      "read_only": true,
+      "secrets": [
+        {
+          "source": "key",
+          "target": "key",
+          "uid": "1000",
+          "mode": "0400"
+        }
+      ],
+      "security_opt": [
+        "no-new-privileges:true",
+        "apparmor=docker-default"
+      ],
+      "shm_size": "134217728",
+      "stop_grace_period": "30s",
+      "stop_signal": "SIGTERM",
+      "sysctls": {
+        "net.core.somaxconn": "1024"
+      },
+      "tmpfs": [
+        "/run:size=1m"
+      ],
+      "ulimits": {
+        "nofile": {
+          "soft": 1024,
+          "hard": 2048
+        }
+      },
+      "user": "1000:1000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@ROOT@/public",
+          "target": "/public",
+          "read_only": true,
+          "bind": {
+            "selinux": "z"
+          }
+        },
+        {
+          "type": "volume",
+          "source": "cache",
+          "target": "/cache",
+          "volume": {
+            "nocopy": true,
+            "subpath": "web"
+          }
+        },
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "tmpfs": {
+            "size": "1000000",
+            "mode": 448
+          }
+        }
+      ],
+      "working_dir": "/app",
+      "build": {
+        "context": "@ROOT@/web",
+        "dockerfile": "docker/Dockerfile",
+        "args": {
+          "NODE_ENV": "production"
+        },
+        "labels": {
+          "a": "b"
+        },
+        "cache_from": [
+          "shop/web:cache",
+          "type=registry,ref=shop/web:cache"
+        ],
+        "cache_to": [
+          "type=inline"
+        ],
+        "additional_contexts": {
+          "base": "docker-image://alpine:3"
+        },
+        "pull": true,
+        "network": "none",
+        "target": "prod",
+        "secrets": [
+          {
+            "source": "npm"
+          }
+        ],
+        "shm_size": "67108864",
+        "tags": [
+          "shop/web:1"
+        ],
+        "ulimits": {
+          "nofile": 1024
+        },
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "expose": [
+        "80"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "true"
+        ],
+        "timeout": "3s",
+        "interval": "5s",
+        "retries": 3,
+        "start_period": "10s"
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 80,
+          "published": "8080",
+          "protocol": "tcp"
+        },
+        {
+          "mode": "ingress",
+          "target": 443,
+          "published": "8443",
+          "protocol": "udp"
+        }
+      ],
+      "stdin_open": true,
+      "tty": true
+    }
+  },
+  "volumes": {
+    "cache": {
+      "name": "shop_cache"
+    },
+    "dbdata": {
+      "name": "my-db-data",
+      "labels": {
+        "a": "b"
+      }
+    },
+    "local": {
+      "name": "shop_local",
+      "driver_opts": {
+        "device": "@ROOT@/local",
+        "o": "bind",
+        "type": "none"
+      }
+    },
+    "scratch": {
+      "name": "shop_scratch",
+      "driver_opts": {
+        "device": "tmpfs",
+        "o": "size=10m,uid=1000",
+        "type": "tmpfs"
+      }
+    },
+    "share": {
+      "name": "shop_share",
+      "driver_opts": {
+        "device": ":/exports/x",
+        "o": "addr=10.0.0.5,rw",
+        "type": "nfs"
+      }
+    }
+  },
+  "x-common": {
+    "logging": {
+      "driver": "json-file",
+      "options": {
+        "max-file": "3",
+        "max-size": "10m"
+      }
+    },
+    "restart": "unless-stopped"
+  }
+}

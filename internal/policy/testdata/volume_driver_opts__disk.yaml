@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    image: alpine
+    volumes: ["disk:/host"]
+volumes:
+  disk:
+    driver_opts: { type: ext4, device: /dev/sda1 }

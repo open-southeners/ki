@@ -1,0 +1,5 @@
+name: t
+services:
+  a:
+    image: alpine
+    logging: { driver: awslogs, options: { awslogs-group: x } }

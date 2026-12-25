@@ -1,0 +1,22 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "driver_opts": {
+        "com.docker.network.bridge.name": "br-lan"
+      },
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

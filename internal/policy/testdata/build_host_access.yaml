@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    build:
+      context: .
+      network: host
+      privileged: true
+      entitlements: [security.insecure]

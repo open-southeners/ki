@@ -388,6 +388,9 @@ type Deploys struct {
 	// Pull is "always" (refresh image-only services before every deploy) or
 	// "missing" (only pull images that are absent, when starting).
 	Pull string `yaml:"pull"`
+	// AllowedNetworks names existing Docker networks that projects may join as
+	// `external` networks (or with network_mode). Empty allows none.
+	AllowedNetworks []string `yaml:"allowed_networks"`
 }
 
 // Deploys.Pull values.
@@ -746,14 +749,18 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 			return err
 		}
 	}
-	if v, ok := lookup("KI_MONITOR_DISK_PATHS"); ok {
-		cfg.Monitor.DiskPaths = nil
-		for _, p := range strings.Split(v, ",") {
-			if p = strings.TrimSpace(p); p != "" {
-				cfg.Monitor.DiskPaths = append(cfg.Monitor.DiskPaths, p)
+	list := func(key string, dst *[]string) {
+		if v, ok := lookup(key); ok {
+			*dst = nil
+			for _, p := range strings.Split(v, ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					*dst = append(*dst, p)
+				}
 			}
 		}
 	}
+	list("KI_MONITOR_DISK_PATHS", &cfg.Monitor.DiskPaths)
+	list("KI_DEPLOYS_ALLOWED_NETWORKS", &cfg.Deploys.AllowedNetworks)
 	str("KI_CONTROL_PLANE_URL", &cfg.ControlPlane.URL)
 	str("KI_CONTROL_PLANE_TOKEN_FILE", &cfg.ControlPlane.TokenFile)
 	str("KI_CONTROL_PLANE_CA_FILE", &cfg.ControlPlane.CAFile)
@@ -789,6 +796,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Deploys.Pull != PullAlways && c.Deploys.Pull != PullMissing {
 		return fmt.Errorf("deploys.pull %q must be %q or %q", c.Deploys.Pull, PullAlways, PullMissing)
+	}
+	for _, n := range c.Deploys.AllowedNetworks {
+		if n == "" || strings.ContainsAny(n, " \t:/") {
+			return fmt.Errorf("deploys.allowed_networks entry %q is not a network name", n)
+		}
 	}
 	if c.Deploys.HealthTimeout <= 0 {
 		return errors.New("deploys.health_timeout must be positive")

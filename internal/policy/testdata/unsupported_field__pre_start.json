@@ -1,0 +1,31 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "pre_start": [
+        {
+          "command": [
+            "id"
+          ],
+          "entrypoint": null,
+          "image": "alpine",
+          "networks": {
+            "default": null
+          }
+        }
+      ],
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

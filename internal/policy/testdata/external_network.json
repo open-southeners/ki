@@ -1,0 +1,20 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "host",
+      "ipam": {},
+      "external": true
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "image": "alpine",
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

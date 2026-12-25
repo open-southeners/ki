@@ -41,10 +41,11 @@ type Composer interface {
 
 var _ Composer = (*compose.Runner)(nil)
 
-// Runtime is the part of runtime.Runtime the health check uses.
+// Runtime is the part of runtime.Runtime the pipeline uses.
 type Runtime interface {
 	List(ctx context.Context, project string) ([]runtime.Container, error)
 	Inspect(ctx context.Context, id string) (runtime.ContainerDetail, error)
+	ResourceLabels(ctx context.Context, kind runtime.ResourceKind, name string) (map[string]string, error)
 }
 
 // Options configures a Manager.
@@ -65,6 +66,9 @@ type Options struct {
 	// Pull is "always" (default: refresh image-only services before build) or
 	// "missing" (skip the pull stage).
 	Pull string
+	// AllowedNetworks names the Docker networks outside a project that it may
+	// join (see policy.Options).
+	AllowedNetworks []string
 	// PollInterval is the health check period (default 2s).
 	PollInterval time.Duration
 	// OnFinished, if set, runs after every deploy of a project finished (any

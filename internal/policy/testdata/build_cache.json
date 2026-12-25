@@ -1,0 +1,28 @@
+{
+  "name": "t",
+  "networks": {
+    "default": {
+      "name": "t_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "a": {
+      "command": null,
+      "entrypoint": null,
+      "networks": {
+        "default": null
+      },
+      "build": {
+        "context": "@ROOT@",
+        "dockerfile": "Dockerfile",
+        "cache_from": [
+          "type=local,src=/var/lib/other"
+        ],
+        "cache_to": [
+          "type=local,dest=/var/lib/other"
+        ]
+      }
+    }
+  }
+}

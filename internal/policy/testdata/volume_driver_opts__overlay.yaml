@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    image: alpine
+    volumes: ["etc:/host"]
+volumes:
+  etc:
+    driver_opts: { type: overlay, device: overlay, o: "lowerdir=/etc,upperdir=/etc,workdir=/tmp/w" }

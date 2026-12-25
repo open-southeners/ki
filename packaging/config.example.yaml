@@ -83,6 +83,10 @@ deploys:
   # always: refresh image-only services (docker compose pull) before every
   # deploy. missing: only pull images that are absent when starting.
   pull: always
+  # Existing Docker networks that projects may join as `external` networks,
+  # for example a shared one that several projects talk over. Projects that join
+  # the same network can reach each other. Env: a comma-separated list.
+  allowed_networks: []
 
 # Managed reverse proxy (edge) that routes project domains to services.
 edge:

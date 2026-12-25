@@ -1,0 +1,7 @@
+name: t
+services:
+  a:
+    image: alpine
+    pre_start:
+      - image: alpine
+        command: ["id"]

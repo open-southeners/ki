@@ -1,0 +1,8 @@
+name: t
+services:
+  a:
+    image: alpine
+    post_start:
+      - command: ["id"]
+        user: root
+        privileged: true

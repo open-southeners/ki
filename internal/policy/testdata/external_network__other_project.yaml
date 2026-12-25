@@ -1,0 +1,9 @@
+name: t
+services:
+  a:
+    image: alpine
+    networks: [db]
+networks:
+  db:
+    name: shop_default
+    external: true

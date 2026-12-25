@@ -1,0 +1,5 @@
+name: t
+services:
+  a:
+    image: alpine
+    use_api_socket: true

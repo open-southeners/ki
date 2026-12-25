@@ -14,19 +14,23 @@
 // symlinks while checking path containment.
 //
 // Everything is fail-closed: a field with an unexpected type makes
-// [ParseCompose] return an error, and a value the checks cannot interpret
-// (relative host path, unresolvable symlink, unknown mount type) is reported
-// as a violation instead of being waved through.
+// [ParseCompose] return an error, a key the package does not know is a
+// violation (see keys.go), and so is a value the checks cannot interpret
+// (relative host path, unresolvable symlink, unknown mount type).
 package policy
 
 // Project is the normalized Compose project.
 type Project struct {
 	Name     string
 	Services map[string]*Service
-	// Volumes, Configs and Secrets are the top-level definitions.
-	Volumes map[string]*Volume
-	Configs map[string]*File
-	Secrets map[string]*File
+	// Networks, Volumes, Configs and Secrets are the top-level definitions.
+	Networks map[string]*Network
+	Volumes  map[string]*Volume
+	Configs  map[string]*File
+	Secrets  map[string]*File
+	// Unsupported lists the keys outside services the policy does not know,
+	// as dotted paths.
+	Unsupported []string
 }
 
 // Service is the security-relevant subset of a Compose service.
@@ -54,6 +58,12 @@ type Service struct {
 	Runtime           string
 	Labels            map[string]string
 	Provider          bool // the service has a `provider` key
+	UseAPISocket      bool
+	PrivilegedHook    bool // a post_start or pre_stop hook is privileged
+	LogDriver         string
+	LogOptions        map[string]string
+	// Unsupported lists the keys the policy does not know, as dotted paths.
+	Unsupported []string
 }
 
 // Mount is one entry of a service's volumes in long syntax. Short-syntax
@@ -63,6 +73,8 @@ type Mount struct {
 	Source   string
 	Target   string
 	ReadOnly bool
+	// Propagation is the bind propagation (rprivate when empty).
+	Propagation string
 }
 
 // Build is a service build section.
@@ -71,10 +83,24 @@ type Build struct {
 	Dockerfile         string
 	SSH                []string
 	AdditionalContexts map[string]string
+	Network            string
+	Privileged         bool
+	Entitlements       []string
+	Cache              []string // cache_from and cache_to entries
+}
+
+// Network is a top-level network definition.
+type Network struct {
+	Name       string
+	Driver     string
+	DriverOpts map[string]string
+	External   bool
+	IPAMDriver string
 }
 
 // Volume is a top-level volume definition.
 type Volume struct {
+	Name       string
 	Driver     string
 	DriverOpts map[string]string
 	External   bool
@@ -105,6 +131,10 @@ type Options struct {
 	// ([RuleBuildNotAllowed]); set for compose projects, which only run
 	// prebuilt images.
 	NoBuild bool
+	// AllowedNetworks names the Docker networks outside the project that it may
+	// join (an `external` network or a network_mode). The engine's own
+	// networks (host, bridge, none) can never be allowed here.
+	AllowedNetworks []string
 }
 
 // DefaultAllowedCapabilities is used when Options.AllowedCapabilities is nil.
@@ -117,9 +147,9 @@ const (
 	RulePrivileged = "privileged"
 	// RuleNetworkMode rejects `network_mode` host (shares the host network
 	// stack and reaches host-only services), `container:<x>` (joins a
-	// container outside the project) and `ns:` paths. `service:<svc>` is
-	// allowed only for a service of the same project; none, bridge and custom
-	// networks are fine.
+	// container outside the project), `ns:` paths and networks that are not in
+	// [Options.AllowedNetworks]. `service:<svc>` is allowed only for a service
+	// of the same project; none and bridge are fine.
 	RuleNetworkMode = "network_mode"
 	// RulePid rejects `pid: host` (sees and signals host processes) and
 	// `pid: container:<x>` (joins a foreign container's PID namespace).
@@ -145,9 +175,10 @@ const (
 	// RuleDeviceCgroupRules rejects `device_cgroup_rules`, which grant
 	// access to arbitrary device major/minor numbers.
 	RuleDeviceCgroupRules = "device_cgroup_rules"
-	// RuleSecurityOpt rejects options that switch off confinement:
-	// seccomp=unconfined, apparmor=unconfined, label=disable,
-	// label=type:spc_t, systempaths=unconfined and no-new-privileges=false.
+	// RuleSecurityOpt rejects every option except no-new-privileges, the
+	// engine's default profiles (seccomp=builtin, apparmor=docker-default) and
+	// SELinux levels. Any other profile, a file in the project included, can
+	// allow everything and so amounts to unconfined.
 	RuleSecurityOpt = "security_opt"
 	// RuleCgroupParent rejects `cgroup_parent`, which places the container in
 	// an arbitrary host cgroup and so can dodge resource accounting.
@@ -160,14 +191,14 @@ const (
 	// uninterpretable sources are rejected too.
 	RuleBindMount = "bind_mount"
 	// RuleDockerSocket rejects any mount of the Docker, containerd or podman
-	// socket (or of a parent directory of one), even inside the project root:
-	// the engine socket is root on the host.
+	// socket (or of a parent directory of one), even inside the project root,
+	// and `use_api_socket`: the engine socket is root on the host.
 	RuleDockerSocket = "docker_socket"
-	// RuleVolumeDriverOpts rejects top-level local volumes that are really
-	// bind mounts (`o: bind`, `type: none`) of a `device` outside the project
-	// root (the classic named-volume escape), and any driver other than
-	// local: volume plugins can mount arbitrary host or remote storage and
-	// their options cannot be judged here.
+	// RuleVolumeDriverOpts rejects any driver other than local (volume plugins
+	// can mount arbitrary storage and their options cannot be judged here) and
+	// local driver options other than tmpfs, an NFS share, or a bind of a
+	// directory inside the project root. The local driver passes its options to
+	// mount(2) as root, so it can mount host disks and directories.
 	// RuleExternalVolume rejects `external: true` volumes: they are created
 	// outside the project and may hold another project's data.
 	RuleVolumeDriverOpts = "volume_driver_opts"
@@ -183,6 +214,14 @@ const (
 	// local path outside the project root. Remote contexts are fine. Files
 	// behind build.secrets are top-level secrets, covered by RuleSecretFile.
 	RuleBuildContext = "build_context"
+	// RuleBuildHostAccess rejects `build.privileged`, `build.entitlements` and
+	// a `build.network` other than default or none: they take build steps out
+	// of the sandbox or onto the host network.
+	RuleBuildHostAccess = "build_host_access"
+	// RuleBuildCache rejects cache_from and cache_to entries other than image
+	// references and the registry and inline types: `type=local` reads and
+	// writes host directories as the agent.
+	RuleBuildCache = "build_cache"
 	// RuleEnvFile rejects `env_file` paths outside the project root.
 	RuleEnvFile = "env_file"
 	// RuleConfigFile rejects top-level `configs.<x>.file` outside the root.
@@ -205,6 +244,32 @@ const (
 	// names the key, never its value. Labels on networks and volumes are not
 	// checked.
 	RuleReservedLabel = "reserved_label"
+	// RuleHookPrivileged rejects privileged post_start and pre_stop hooks: they
+	// run with every capability although the service does not.
+	RuleHookPrivileged = "hook_privileged"
+	// RuleLogging rejects log drivers the engine runs with the host's identity
+	// (cloud drivers, plugins) and options naming a host path or Unix socket,
+	// which the engine would open as root.
+	RuleLogging = "logging"
+	// RuleNestedBind rejects a mount, config or secret whose host path lies
+	// inside another directory the project mounts writable. A container can
+	// replace that path with a symlink, which the engine follows as root the
+	// next time the container using it starts, without a new check.
+	RuleNestedBind = "nested_bind"
+	// RuleExternalNetwork rejects networks outside the project (`external`)
+	// that are not in [Options.AllowedNetworks], and always the engine's own:
+	// the one named host is the host's network stack.
+	RuleExternalNetwork = "external_network"
+	// RuleNetworkDriver rejects network drivers other than bridge, IPAM
+	// plugins, and driver options that attach to an existing host interface.
+	RuleNetworkDriver = "network_driver"
+	// RuleForeignResource marks a network or volume that already exists and
+	// was not created for this project; Compose would use it silently. Only
+	// the deploy can tell, so [Check] never reports it.
+	RuleForeignResource = "foreign_resource"
+	// RuleUnsupportedField rejects keys the policy does not know or that no
+	// project may use. The detail names the key.
+	RuleUnsupportedField = "unsupported_field"
 	// RuleProjectRoot is reported when the project root itself cannot be
 	// resolved, in which case no containment check can be trusted.
 	RuleProjectRoot = "project_root"
@@ -219,5 +284,8 @@ var Rules = []string{
 	RuleCgroup, RuleCapAdd, RuleDevices, RuleDeviceCgroupRules, RuleSecurityOpt,
 	RuleCgroupParent, RuleVolumesFrom, RuleBindMount, RuleDockerSocket,
 	RuleVolumeDriverOpts, RuleExternalVolume, RuleBuildNotAllowed, RuleBuildSSH, RuleBuildContext, RuleEnvFile, RuleConfigFile,
-	RuleSecretFile, RuleSysctls, RuleProvider, RuleRuntime, RuleReservedLabel, RuleProjectRoot, RuleUnparseable,
+	RuleSecretFile, RuleSysctls, RuleProvider, RuleRuntime, RuleReservedLabel,
+	RuleBuildHostAccess, RuleBuildCache, RuleHookPrivileged, RuleLogging, RuleNestedBind,
+	RuleExternalNetwork, RuleNetworkDriver, RuleForeignResource, RuleUnsupportedField,
+	RuleProjectRoot, RuleUnparseable,
 }

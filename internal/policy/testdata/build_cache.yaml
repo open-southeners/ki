@@ -1,0 +1,7 @@
+name: t
+services:
+  a:
+    build:
+      context: .
+      cache_from: ["type=local,src=/var/lib/other"]
+      cache_to: ["type=local,dest=/var/lib/other"]
