@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
 ### Added
 
 - `deploys.allowed_networks` lists the existing Docker networks that projects may join as `external` networks (env: `KI_DEPLOYS_ALLOWED_NETWORKS`).
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A deploy is refused when a mounted file or folder sits inside another folder the project mounts writable, such as `.:/app` together with `./nginx.conf:/etc/nginx/nginx.conf`. A container could swap the inner one for a link to the server's own files. Mount the outer folder `:ro` or keep them apart.
 - A project can no longer use another project's volume or network by giving its `name:`.
 - `include`, `extends` and `env_file` are now checked in every document of a Compose file, so a second document can't read files outside the project.
+- Official builds now use Go 1.26.12 and an updated OpenTelemetry library, which fix known vulnerabilities in the web server, TLS and certificate handling that `ki` relies on.
 
 ### Changed
 
@@ -138,7 +141,8 @@ First public release.
   - Tagged versions publish Linux amd64 and arm64 archives, `checksums.txt`, a keyless cosign signature and an ed25519 signature (`checksums.txt.sig`) on GitHub Releases, with the matching `CHANGELOG.md` section as notes; tags with a suffix such as `-rc.1` are published as pre-releases. See "Release signing" in the README.
   - `scripts/local-release.sh` builds release-shaped archives, `checksums.txt` and `install.sh` from a checkout so a server can be installed with `KI_INSTALL_BASE_URL=file://...` before a public release.
 
-[Unreleased]: https://github.com/open-southeners/ki/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/open-southeners/ki/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/open-southeners/ki/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/open-southeners/ki/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/open-southeners/ki/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/open-southeners/ki/compare/v1.0.0...v1.0.1
