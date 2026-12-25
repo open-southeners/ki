@@ -53,6 +53,14 @@ Discovered during orchestrated work; routed here instead of fixed inline.
   (`nested_bind`), so what is left is build contexts, `env_file`s and the Compose files themselves.
 - **Fix:** build and mount from a per-deploy snapshot that no container can write to.
 
+## A project network can overlap the server's private network (policy)
+
+- **Where:** `internal/policy/check.go` (`privateRange`).
+- **What:** a project may pick any private subnet up to a /16, including one the server already
+  reaches (its LAN or VPN). The engine then routes that range to the project's bridge.
+- **Fix:** at deploy time, refuse ranges that overlap the host's routes, leaving out the
+  project's own existing network.
+
 ## Image names are shared between projects (policy)
 
 - **Where:** `internal/policy` (`build.tags`, `image` of a service with `build`).

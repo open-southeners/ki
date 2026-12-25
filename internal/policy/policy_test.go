@@ -663,6 +663,7 @@ func TestAllowedNetworks(t *testing.T) {
 		"own":                   {Network{Name: "app_n", Driver: "bridge"}, nil},
 		"private range":         {Network{Ranges: []string{"172.30.0.0/24", "fd00:1::/64"}}, nil},
 		"public range":          {Network{Ranges: []string{"1.1.1.0/24"}}, []string{RuleNetworkDriver}},
+		"mapped ten":            {Network{Ranges: []string{"::ffff:10.0.0.0/104"}}, []string{RuleNetworkDriver}},
 		"whole ten":             {Network{Ranges: []string{"10.0.0.0/8"}}, []string{RuleNetworkDriver}},
 		"link-local":            {Network{Ranges: []string{"169.254.169.0/24"}}, []string{RuleNetworkDriver}},
 		"ipam plugin":           {Network{IPAMDriver: "x"}, []string{RuleNetworkDriver}},

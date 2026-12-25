@@ -387,7 +387,7 @@ func (c *checker) network(key string, n *Network) {
 // project's bridge.
 func privateRange(r string) bool {
 	p, err := netip.ParsePrefix(r)
-	if err != nil || !p.Masked().Addr().IsPrivate() {
+	if err != nil || p.Addr().Is4In6() || !p.Masked().Addr().IsPrivate() {
 		return false
 	}
 	if p.Addr().Is4() {
