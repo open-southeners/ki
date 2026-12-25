@@ -537,7 +537,8 @@ Refused in every project:
 - **Volumes:** external volumes, non-local drivers, and `driver_opts` other than
   tmpfs, NFS or a bind inside the project folder.
 - **Networks:** `external` networks, unless you list them (below), drivers other
-  than `bridge`, and options that attach to a host interface.
+  than `bridge`, options that attach to a host interface, and address ranges that
+  are public or larger than a `/16`.
 - **Builds:** `network` other than `default` or `none`, `entitlements`, SSH
   forwarding, and `type=local` caches.
 - **Logging:** cloud drivers, plugins, and options that name a host path or socket.

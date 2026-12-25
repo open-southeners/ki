@@ -661,6 +661,10 @@ func TestAllowedNetworks(t *testing.T) {
 		"host even when listed": {Network{Name: "host", External: true}, []string{RuleExternalNetwork}},
 		"host without external": {Network{Name: "host"}, []string{RuleExternalNetwork}},
 		"own":                   {Network{Name: "app_n", Driver: "bridge"}, nil},
+		"private range":         {Network{Ranges: []string{"172.30.0.0/24", "fd00:1::/64"}}, nil},
+		"public range":          {Network{Ranges: []string{"1.1.1.0/24"}}, []string{RuleNetworkDriver}},
+		"whole ten":             {Network{Ranges: []string{"10.0.0.0/8"}}, []string{RuleNetworkDriver}},
+		"link-local":            {Network{Ranges: []string{"169.254.169.0/24"}}, []string{RuleNetworkDriver}},
 		"ipam plugin":           {Network{IPAMDriver: "x"}, []string{RuleNetworkDriver}},
 	} {
 		vs := Check(root, &Project{Networks: map[string]*Network{"n": &tt.n}}, opts)
@@ -710,8 +714,9 @@ func TestVolumeDriverOptions(t *testing.T) {
 
 func TestBuildCacheAndContexts(t *testing.T) {
 	for entry, ok := range map[string]bool{
-		"shop/web:cache": true, "type=registry,ref=x/y": true, "type=inline": true, "ref=x,type=registry": true,
+		"shop/web:cache": true, "type=registry,ref=x/y,mode=max": true, "type=inline": true, "ref=x,type=registry": true,
 		"type=local,src=/x": false, "TYPE=LOCAL,dest=/x": false, ` "type"="local",dest=/x`: false,
+		"type=registry,\ttype=local,src=/x": false, "type=registry,\n\"type=local\"": false, "type=registry,src=/x": false, "a,b": false,
 		"src=/x": false, "type=registry,type=local,src=/x": false, "type=gha": false, "type=s3,bucket=b": false,
 	} {
 		if safeCache(entry) != ok {
@@ -766,6 +771,24 @@ func TestNestedBinds(t *testing.T) {
 			if v.Rule != RuleNestedBind {
 				t.Errorf("%s: rule %s", name, v.Rule)
 			}
+		}
+	}
+}
+
+func TestLoggingOptions(t *testing.T) {
+	for name, tt := range map[string]struct {
+		driver string
+		opts   map[string]string
+		bad    bool
+	}{
+		"remote syslog":     {"syslog", map[string]string{"syslog-address": "tcp://10.0.0.5:514", "tag": "x"}, false},
+		"unix socket":       {"fluentd", map[string]string{"fluentd-address": "unix:///run/x"}, true},
+		"relative key file": {"syslog", map[string]string{"syslog-tls-key": "etc/ssl/key.pem"}, true},
+		"splunk ca":         {"splunk", map[string]string{"splunk-capath": "etc/x"}, true},
+		"cloud driver":      {"gcplogs", nil, true},
+	} {
+		if vs := check(t, Service{LogDriver: tt.driver, LogOptions: tt.opts}, Options{}); (len(vs) > 0) != tt.bad {
+			t.Errorf("%s: %+v", name, vs)
 		}
 	}
 }

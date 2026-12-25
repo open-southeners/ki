@@ -50,7 +50,7 @@ Discovered during orchestrated work; routed here instead of fixed inline.
 - **What:** while a deploy runs, a container of the same project that can write to the checkout
   could swap a Compose file, build context or mount source between the check and its use. The
   window is the length of one deploy; paths inside a writable mount are already refused
-  (`nested_bind`), so what is left is build contexts and the Compose files themselves.
+  (`nested_bind`), so what is left is build contexts, `env_file`s and the Compose files themselves.
 - **Fix:** build and mount from a per-deploy snapshot that no container can write to.
 
 ## Image names are shared between projects (policy)

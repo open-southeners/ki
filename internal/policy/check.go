@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -369,11 +370,30 @@ func (c *checker) network(key string, n *Network) {
 	if n.IPAMDriver != "" && n.IPAMDriver != "default" {
 		c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses the IPAM driver %q", key, n.IPAMDriver))
 	}
+	for _, r := range n.Ranges {
+		if !privateRange(r) {
+			c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses the address range %q; use a private one, /16 or smaller for IPv4", key, r))
+		}
+	}
 	for _, k := range sortedKeys(n.DriverOpts) {
 		if !bridgeOptions[k] {
 			c.add("", RuleNetworkDriver, fmt.Sprintf("network %q uses the driver option %q", key, k))
 		}
 	}
+}
+
+// privateRange reports whether r is a private address range small enough not
+// to take over the host's routes: the engine routes the whole subnet to the
+// project's bridge.
+func privateRange(r string) bool {
+	p, err := netip.ParsePrefix(r)
+	if err != nil || !p.Masked().Addr().IsPrivate() {
+		return false
+	}
+	if p.Addr().Is4() {
+		return p.Bits() >= 16
+	}
+	return p.Bits() >= 48
 }
 
 // logDrivers are the log drivers that need nothing from the host but the
@@ -383,13 +403,18 @@ var logDrivers = map[string]bool{
 	"syslog": true, "gelf": true, "fluentd": true, "splunk": true,
 }
 
+// logFileOptions name files the engine reads as root, relative ones included.
+var logFileOptions = map[string]bool{
+	"syslog-tls-ca-cert": true, "syslog-tls-cert": true, "syslog-tls-key": true, "splunk-capath": true,
+}
+
 func (c *checker) logging(service string, s *Service) {
 	if !logDrivers[s.LogDriver] {
 		c.add(service, RuleLogging, fmt.Sprintf("log driver %q is not allowed", s.LogDriver))
 	}
 	for _, k := range sortedKeys(s.LogOptions) {
 		v := strings.ToLower(strings.TrimSpace(s.LogOptions[k]))
-		if strings.HasPrefix(v, "/") || strings.HasPrefix(v, "unix") || strings.HasPrefix(v, "file:") {
+		if logFileOptions[strings.ToLower(k)] || strings.HasPrefix(v, "/") || strings.HasPrefix(v, "unix") || strings.HasPrefix(v, "file:") {
 			c.add(service, RuleLogging, fmt.Sprintf("logging option %q names a host path or socket", k))
 		}
 	}
@@ -414,16 +439,32 @@ func (c *checker) build(service string, b *Build) {
 	}
 }
 
+// cacheKeys are the fields allowed in a registry or inline cache entry. None
+// of them names a path.
+var cacheKeys = map[string]bool{
+	"type": true, "ref": true, "mode": true, "compression": true, "compression-level": true,
+	"force-compression": true, "oci-mediatypes": true, "image-manifest": true, "ignore-error": true,
+}
+
 // safeCache accepts a cache entry that is an image reference or a list of
-// key=value fields whose only type is registry or inline.
+// known key=value fields of type registry or inline. buildx reads entries as
+// CSV and trims them, so anything that could be read in two ways (quotes,
+// whitespace, repeated types) is refused.
 func safeCache(entry string) bool {
+	for _, r := range entry {
+		if r <= ' ' || r > '~' || r == '"' {
+			return false
+		}
+	}
 	if !strings.Contains(entry, "=") {
-		return true
+		return !strings.Contains(entry, ",")
 	}
 	types := 0
 	for _, f := range strings.Split(entry, ",") {
 		k, v, _ := strings.Cut(f, "=")
-		k, v = strings.ToLower(strings.Trim(k, " \"")), strings.ToLower(strings.Trim(v, " \""))
+		if !cacheKeys[k] {
+			return false
+		}
 		if k == "type" {
 			if types++; v != "registry" && v != "inline" {
 				return false

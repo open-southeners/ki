@@ -96,6 +96,7 @@ type Network struct {
 	DriverOpts map[string]string
 	External   bool
 	IPAMDriver string
+	Ranges     []string // ipam subnets and ip_ranges
 }
 
 // Volume is a top-level volume definition.
@@ -261,7 +262,9 @@ const (
 	// the one named host is the host's network stack.
 	RuleExternalNetwork = "external_network"
 	// RuleNetworkDriver rejects network drivers other than bridge, IPAM
-	// plugins, and driver options that attach to an existing host interface.
+	// plugins, driver options that attach to an existing host interface, and
+	// address ranges that are not private or are large enough to take over
+	// the host's routes.
 	RuleNetworkDriver = "network_driver"
 	// RuleForeignResource marks a network or volume that already exists and
 	// was not created for this project; Compose would use it silently. Only

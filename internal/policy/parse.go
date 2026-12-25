@@ -59,6 +59,18 @@ func ParseCompose(b []byte) (*Project, error) {
 		where := "networks." + n + "."
 		p.Networks[n] = &Network{Name: r.Name, Driver: r.Driver, DriverOpts: r.DriverOpts.m,
 			External: r.External.v, IPAMDriver: r.Ipam.Driver}
+		for _, cfg := range r.Ipam.Config {
+			for _, v := range []string{cfg.Subnet, cfg.IPRange} {
+				if v != "" {
+					p.Networks[n].Ranges = append(p.Networks[n].Ranges, v)
+				}
+			}
+		}
+		var configs []json.RawMessage
+		_ = json.Unmarshal(object(object(msg, "ipam"), "config"), &configs)
+		for i, cfg := range configs {
+			p.Unsupported = append(p.Unsupported, unsupported(fmt.Sprintf("%sipam.config[%d].", where, i), cfg, ipamConfigKeys)...)
+		}
 		p.Unsupported = append(p.Unsupported, unsupported(where, msg, networkKeys)...)
 		p.Unsupported = append(p.Unsupported, unsupported(where+"ipam.", object(msg, "ipam"), ipamKeys)...)
 	}
@@ -103,6 +115,10 @@ type rawNetwork struct {
 	External   flexBool `json:"external"`
 	Ipam       struct {
 		Driver string `json:"driver"`
+		Config []struct {
+			Subnet  string `json:"subnet"`
+			IPRange string `json:"ip_range"`
+		} `json:"config"`
 	} `json:"ipam"`
 }
 

@@ -65,10 +65,11 @@ var (
 	mountTmpfsKeys  = keySet(`mode size`)
 	mountImageKeys  = keySet(`subpath`)
 
-	volumeKeys  = keySet(`driver driver_opts external labels name`)
-	networkKeys = keySet(`attachable driver driver_opts enable_ipv4 enable_ipv6 external internal ipam labels name`)
-	ipamKeys    = keySet(`config driver`)
-	fileKeys    = keySet(`content environment external file labels name`)
+	volumeKeys     = keySet(`driver driver_opts external labels name`)
+	networkKeys    = keySet(`attachable driver driver_opts enable_ipv4 enable_ipv6 external internal ipam labels name`)
+	ipamKeys       = keySet(`config driver`)
+	ipamConfigKeys = keySet(`aux_addresses gateway ip_range subnet`)
+	fileKeys       = keySet(`content environment external file labels name`)
 )
 
 // unsupported returns the keys of the JSON object b that carry a value but are
