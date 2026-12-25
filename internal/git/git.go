@@ -34,7 +34,7 @@ type Auth struct {
 
 // Options configures a Client.
 type Options struct {
-	// DataDir holds git/home, git/known_hosts and tmp.
+	// DataDir holds git/home, git/known_hosts, git/repos and tmp.
 	DataDir string
 	// Binary is the git executable (default "git").
 	Binary string
@@ -48,6 +48,7 @@ type Client struct {
 	bin       string
 	protocols []string
 	home      string
+	repos     string
 	known     string
 	tmp       string
 }
@@ -61,6 +62,7 @@ func New(opts Options) (*Client, error) {
 		bin:       opts.Binary,
 		protocols: opts.Protocols,
 		home:      filepath.Join(opts.DataDir, "git", "home"),
+		repos:     filepath.Join(opts.DataDir, "git", "repos"),
 		known:     filepath.Join(opts.DataDir, "git", "known_hosts"),
 		tmp:       filepath.Join(opts.DataDir, "tmp"),
 	}
@@ -75,7 +77,7 @@ func New(opts Options) (*Client, error) {
 			return nil, fmt.Errorf("git: invalid protocol %q", p)
 		}
 	}
-	for _, d := range []string{c.home, c.tmp} {
+	for _, d := range []string{c.home, c.repos, c.tmp} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, fmt.Errorf("git: create %s: %w", d, err)
 		}
@@ -103,9 +105,9 @@ func (c *Client) DefaultBranch(ctx context.Context, rawURL string, auth Auth) (s
 	return "", &Error{Reason: ReasonRefNotFound, Detail: "remote has no default branch"}
 }
 
-// Sync makes dir a checkout of branch's head and returns the commit sha. If
-// dir does not exist the branch is cloned; otherwise it is fetched and
-// checked out detached, forcing tracked files and keeping untracked ones.
+// Sync makes dir a detached checkout of branch's head, creating it when
+// missing, and returns the commit sha. Tracked files are forced, untracked
+// ones kept.
 func (c *Client) Sync(ctx context.Context, rawURL string, auth Auth, branch, dir string) (string, error) {
 	u, err := ParseURL(rawURL, c.protocols)
 	if err != nil {
@@ -117,25 +119,7 @@ func (c *Client) Sync(ctx context.Context, rawURL string, auth Auth, branch, dir
 	if dir == "" {
 		return "", errors.New("git: checkout directory is required")
 	}
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		if _, err := c.run(ctx, u, auth, "", "clone", "--single-branch", "--no-tags", "--branch="+branch, "--", u.Raw, dir); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", fmt.Errorf("git: stat checkout: %w", err)
-	} else {
-		if _, err := c.run(ctx, u, auth, dir, "fetch", "--no-tags", "--", u.Raw, "refs/heads/"+branch); err != nil {
-			return "", err
-		}
-		if _, err := c.run(ctx, u, auth, dir, "checkout", "--force", "--detach", "FETCH_HEAD"); err != nil {
-			return "", err
-		}
-	}
-	out, err := c.run(ctx, u, auth, dir, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(out), nil
+	return c.sync(ctx, u, auth, dir, "refs/heads/"+branch, "")
 }
 
 func validBranch(b string) bool {
@@ -150,7 +134,8 @@ func validBranch(b string) bool {
 	return true
 }
 
-// run executes git with args in workDir (empty = inherit) and returns stdout.
+// run executes git with args and returns stdout. workDir is the checkout to
+// work on; empty runs git without one.
 func (c *Client) run(ctx context.Context, u URL, auth Auth, workDir string, args ...string) (string, error) {
 	keyFile := ""
 	if len(auth.SSHPrivateKey) > 0 && u.Scheme == "ssh" {
@@ -162,7 +147,15 @@ func (c *Client) run(ctx context.Context, u URL, auth Auth, workDir string, args
 		defer os.Remove(keyFile)
 	}
 
-	cmd := exec.CommandContext(ctx, c.bin, args...)
+	argv := args
+	if workDir != "" {
+		in, err := c.inTree(workDir)
+		if err != nil {
+			return "", err
+		}
+		argv = append(in, args...)
+	}
+	cmd := exec.CommandContext(ctx, c.bin, argv...)
 	cmd.Dir = workDir
 	cmd.Env = c.env(u, auth, keyFile)
 	isolate(cmd)
@@ -222,6 +215,7 @@ func (c *Client) env(u URL, auth Auth, keyFile string) []string {
 	}
 	cfg := [][2]string{
 		{"core.hooksPath", "/dev/null"},
+		{"core.fsmonitor", "false"},
 		{"init.templateDir", ""},
 		{"protocol.file.allow", filePolicy},
 	}

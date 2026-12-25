@@ -436,11 +436,15 @@ func (s *Service) authFor(p *store.Project) (git.Auth, error) {
 
 // staged is a fresh clone waiting to be moved into place.
 type staged struct {
+	git                           *git.Client
 	parent, root, commit, compose string
 }
 
 // discard removes the staging directory.
-func (g *staged) discard() { _ = os.RemoveAll(g.parent) }
+func (g *staged) discard() {
+	_ = g.git.Remove(g.root)
+	_ = os.RemoveAll(g.parent)
+}
 
 // stage clones branch into a staging directory under tmp/ and locates the
 // compose file. On error nothing is left behind.
@@ -449,7 +453,7 @@ func (s *Service) stage(ctx context.Context, repoURL string, auth git.Auth, bran
 	if err != nil {
 		return nil, fmt.Errorf("create staging dir: %w", err)
 	}
-	g := &staged{parent: parent, root: filepath.Join(parent, "checkout")}
+	g := &staged{git: s.git, parent: parent, root: filepath.Join(parent, "checkout")}
 	if g.commit, err = s.git.Sync(ctx, repoURL, auth, branch, g.root); err == nil {
 		g.compose, err = resolveCompose(g.root, composeFile)
 	}
@@ -465,10 +469,10 @@ func (s *Service) stage(ctx context.Context, repoURL string, auth git.Auth, bran
 // slug lock and have checked).
 func (s *Service) install(g *staged, slug string) error {
 	dst := s.checkoutDir(slug)
-	if err := os.RemoveAll(dst); err != nil {
+	if err := s.git.Remove(dst); err != nil {
 		return fmt.Errorf("clear %s: %w", dst, err)
 	}
-	if err := os.Rename(g.root, dst); err != nil {
+	if err := s.git.Move(g.root, dst); err != nil {
 		return fmt.Errorf("install checkout: %w", err)
 	}
 	g.discard()
@@ -596,7 +600,7 @@ func (s *Service) Create(ctx context.Context, in CreateParams) (*Result, error) 
 	}
 	if err := s.st.CreateProject(ctx, p); err != nil {
 		if checkout != nil {
-			_ = os.RemoveAll(s.checkoutDir(slug))
+			_ = s.git.Remove(s.checkoutDir(slug))
 		}
 		return nil, err
 	}
@@ -816,7 +820,7 @@ func (s *Service) deleteLocked(ctx context.Context, slug string, volumes bool) (
 	if rep.KeptVolumes == nil {
 		rep.KeptVolumes = []string{} // the wire schema requires an array
 	}
-	if err := os.RemoveAll(s.checkoutDir(slug)); err != nil {
+	if err := s.git.Remove(s.checkoutDir(slug)); err != nil {
 		return runtime.PruneReport{}, fmt.Errorf("remove checkout: %w", err)
 	}
 	if err := s.st.DeleteProject(ctx, slug); err != nil {

@@ -3,8 +3,6 @@ package git
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"strings"
 )
 
@@ -80,10 +78,9 @@ func (c *Client) ListTags(ctx context.Context, rawURL string, auth Auth) ([]Ref,
 }
 
 // Checkout makes dir a detached checkout of fetchRef's head, or of commit when
-// given, and returns the resulting HEAD sha. fetchRef is fetched into dir
-// (created and initialised when missing); commit must be an ancestor of, or
-// equal to, the fetched tip, else the error is ReasonRefNotFound. Tracked
-// files are forced, untracked ones kept.
+// given, and returns the resulting HEAD sha. dir is created when missing;
+// commit must be an ancestor of, or equal to, fetchRef's fetched tip, else the
+// error is ReasonRefNotFound. Tracked files are forced, untracked ones kept.
 func (c *Client) Checkout(ctx context.Context, rawURL string, auth Auth, dir, fetchRef, commit string) (string, error) {
 	u, err := ParseURL(rawURL, c.protocols)
 	if err != nil {
@@ -99,23 +96,14 @@ func (c *Client) Checkout(ctx context.Context, rawURL string, auth Auth, dir, fe
 	if dir == "" {
 		return "", errors.New("git: checkout directory is required")
 	}
-	created := false
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		if _, err := c.run(ctx, u, auth, "", "init", "--quiet", "--", dir); err != nil {
-			return "", err
-		}
-		created = true
-	} else if err != nil {
-		return "", fmt.Errorf("git: stat checkout: %w", err)
-	}
-	sha, err := c.fetchAndCheckout(ctx, u, auth, dir, fetchRef, commit)
-	if err != nil && created {
-		os.RemoveAll(dir)
-	}
-	return sha, err
+	return c.sync(ctx, u, auth, dir, fetchRef, commit)
 }
 
-func (c *Client) fetchAndCheckout(ctx context.Context, u URL, auth Auth, dir, fetchRef, commit string) (string, error) {
+// fetchAndCheckout does the work of sync in an initialised repository.
+// previous, when set, is the commit whose files are in dir although the index
+// is empty; if it is still known, files it tracked and the target does not are
+// removed.
+func (c *Client) fetchAndCheckout(ctx context.Context, u URL, auth Auth, dir, fetchRef, commit, previous string) (string, error) {
 	if _, err := c.run(ctx, u, auth, dir, "fetch", "--no-tags", "--", u.Raw, fetchRef); err != nil {
 		return "", err
 	}
@@ -129,6 +117,14 @@ func (c *Client) fetchAndCheckout(ctx context.Context, u URL, auth Auth, dir, fe
 			return "", err
 		}
 		target = commit
+	}
+	if previous != "" {
+		// Unknown after a force push: its extra files then stay behind.
+		if _, err := c.run(ctx, u, auth, dir, "cat-file", "-e", previous+"^{commit}"); err == nil {
+			if _, err := c.run(ctx, u, auth, dir, "read-tree", previous); err != nil {
+				return "", err
+			}
+		}
 	}
 	if _, err := c.run(ctx, u, auth, dir, "checkout", "--force", "--detach", target); err != nil {
 		return "", err

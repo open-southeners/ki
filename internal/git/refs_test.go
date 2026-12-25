@@ -177,7 +177,7 @@ func TestCheckout(t *testing.T) {
 			t.Errorf("%s: reason = %q", name, r)
 		}
 	}
-	if head := gitRun(t, dir, "rev-parse", "HEAD"); head != next {
+	if head := headOf(t, c, dir); head != next {
 		t.Errorf("HEAD moved to %s on rejected commit", head)
 	}
 }

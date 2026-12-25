@@ -151,11 +151,15 @@ func TestSyncCloneAndFetch(t *testing.T) {
 		t.Errorf("README missing: %v", err)
 	}
 
-	// Untracked file must survive a later sync; .git/config holds the plain URL.
+	// Untracked file must survive a later sync; no credentials are persisted.
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("X=1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	repo, err := c.repoDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile(filepath.Join(repo, ".git", "config"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +178,7 @@ func TestSyncCloneAndFetch(t *testing.T) {
 			t.Errorf("%s missing after fetch: %v", f, err)
 		}
 	}
-	if head := gitRun(t, dir, "rev-parse", "HEAD"); head != want {
+	if head := headOf(t, c, dir); head != want {
 		t.Errorf("HEAD = %s", head)
 	}
 
@@ -263,7 +267,7 @@ func TestEnv(t *testing.T) {
 		if !found {
 			t.Errorf("scoped extraHeader missing: %v", env)
 		}
-		if m["GIT_CONFIG_COUNT"] != "4" {
+		if m["GIT_CONFIG_COUNT"] != "5" {
 			t.Errorf("count = %q", m["GIT_CONFIG_COUNT"])
 		}
 	})
@@ -305,9 +309,11 @@ func TestEnv(t *testing.T) {
 			"GIT_ALLOW_PROTOCOL":  "https:ssh:http",
 			"GIT_CONFIG_KEY_0":    "core.hooksPath",
 			"GIT_CONFIG_VALUE_0":  "/dev/null",
-			"GIT_CONFIG_KEY_2":    "protocol.file.allow",
-			"GIT_CONFIG_VALUE_2":  "never",
-			"GIT_CONFIG_COUNT":    "3",
+			"GIT_CONFIG_KEY_1":    "core.fsmonitor",
+			"GIT_CONFIG_VALUE_1":  "false",
+			"GIT_CONFIG_KEY_3":    "protocol.file.allow",
+			"GIT_CONFIG_VALUE_3":  "never",
+			"GIT_CONFIG_COUNT":    "4",
 		}
 		for k, v := range checks {
 			if m[k] != v {
@@ -326,7 +332,7 @@ func TestEnv(t *testing.T) {
 		fc := newClient(t, nil)
 		u, _ := ParseURL("file:///x/y.git", fc.protocols)
 		m := envMap(fc.env(u, Auth{}, ""))
-		if m["GIT_ALLOW_PROTOCOL"] != "file" || m["GIT_CONFIG_VALUE_2"] != "always" {
+		if m["GIT_ALLOW_PROTOCOL"] != "file" || m["GIT_CONFIG_VALUE_3"] != "always" {
 			t.Errorf("env = %v", m)
 		}
 		if strings.Contains(m["GIT_SSH_COMMAND"], " -i ") {
