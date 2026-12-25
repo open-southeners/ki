@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -104,17 +105,32 @@ func (s *scanner) scan(file, base string, depth int) error {
 	if err != nil {
 		return &IncludeError{File: file, Reason: err.Error()}
 	}
-	var doc any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return &IncludeError{File: file, Reason: fmt.Sprintf("invalid YAML: %v", err)}
-	}
-	top, ok := doc.(map[string]any)
-	if !ok {
-		if doc == nil {
+	// Compose merges every document of the file.
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
-		return &IncludeError{File: file, Reason: "top-level object must be a mapping"}
+		if err != nil {
+			return &IncludeError{File: file, Reason: fmt.Sprintf("invalid YAML: %v", err)}
+		}
+		if doc == nil {
+			continue
+		}
+		top, ok := doc.(map[string]any)
+		if !ok {
+			return &IncludeError{File: file, Reason: "top-level object must be a mapping"}
+		}
+		if err := s.document(file, base, top, depth); err != nil {
+			return err
+		}
 	}
+}
+
+// document checks one YAML document of a compose file; see scan.
+func (s *scanner) document(file, base string, top map[string]any, depth int) error {
 	dir := base
 
 	var refs []string // compose files to descend into
@@ -182,18 +198,30 @@ func (s *scanner) scan(file, base string, depth int) error {
 			}
 		}
 	}
-	if services, ok := top["services"].(map[string]any); ok {
+	if v := top["services"]; v != nil {
+		services, ok := v.(map[string]any)
+		if !ok {
+			return &IncludeError{File: file, Reason: "services must be a mapping with string keys"}
+		}
 		for name, sv := range services {
+			if sv == nil {
+				continue
+			}
 			svc, ok := sv.(map[string]any)
 			if !ok {
-				continue
+				return &IncludeError{File: file, Reason: fmt.Sprintf("service %q must be a mapping with string keys", name)}
 			}
 			if err := s.diskRefs(file, dir, name, svc); err != nil {
 				return err
 			}
-			ext, ok := svc["extends"].(map[string]any)
-			if !ok {
+			var ext map[string]any
+			switch t := svc["extends"].(type) {
+			case nil, string:
 				continue // a bare string extends a service of the same file
+			case map[string]any:
+				ext = t
+			default:
+				return &IncludeError{File: file, Reason: fmt.Sprintf("service %q: extends must be a string or a mapping", name)}
 			}
 			f, present := ext["file"]
 			if !present || f == nil {

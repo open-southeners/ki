@@ -139,6 +139,16 @@ func TestCheckIncludes(t *testing.T) {
 			"compose.yaml": "include: sub/i.yaml\n", "sub/i.yaml": "include: j.yaml\n", "sub/j.yaml": "services: {}\n"}, ""},
 		{"nested extends escape", map[string]string{
 			"compose.yaml": "include: sub/i.yaml\n", "sub/i.yaml": "services:\n  a: {extends: {file: ../../x.yaml, service: b}}\n"}, "../../x.yaml"},
+		{"second document include", map[string]string{"compose.yaml": "services: {a: {image: x}}\n---\ninclude: /etc/x.yaml\n"}, "/etc/x.yaml"},
+		{"second document extends", map[string]string{"compose.yaml": "services: {a: {image: x}}\n---\nservices:\n  b: {extends: {file: ../x.yaml, service: v}}\n"}, "../x.yaml"},
+		{"document after an empty one", map[string]string{"compose.yaml": "---\n---\nservices: {a: {image: x, env_file: /etc/passwd}}\n"}, "/etc/passwd"},
+		{"invalid second document", map[string]string{"compose.yaml": "services: {}\n---\n[1]\n"}, "mapping"},
+		{"two documents ok", map[string]string{"compose.yaml": "services: {a: {image: x}}\n---\nservices: {b: {image: y}}\n"}, ""},
+		{"extends in a merged alias", map[string]string{"compose.yaml": "x-e: &e {file: /etc/x.yaml, service: v}\nservices:\n  a: {extends: {<<: *e}}\n"}, "/etc/x.yaml"},
+		{"service from a merged alias", map[string]string{"compose.yaml": "x-s: &s {extends: {file: /etc/x.yaml, service: v}}\nservices:\n  a: {<<: *s}\n"}, "/etc/x.yaml"},
+		{"tagged value", map[string]string{"compose.yaml": "services:\n  a: {extends: {file: !override /etc/x.yaml, service: v}}\n"}, "/etc/x.yaml"},
+		{"tagged mapping", map[string]string{"compose.yaml": "services:\n  a: !override {extends: !override {file: /etc/x.yaml, service: v}}\n"}, "/etc/x.yaml"},
+		{"non-string service key", map[string]string{"compose.yaml": "services:\n  a: {extends: {file: /etc/x.yaml, service: v}}\n  1: {image: x}\n"}, "string keys"},
 		{"env_file relative ok", map[string]string{"compose.yaml": "services:\n  a: {image: x, env_file: [.env, {path: sub/e.env, required: false, format: raw}]}\n  b: {image: x, env_file: ./b.env}\n"}, ""},
 		{"label_file relative ok", map[string]string{"compose.yaml": "services:\n  a: {image: x, label_file: labels.txt}\n"}, ""},
 		{"env_file string absolute", map[string]string{"compose.yaml": "services:\n  a: {image: x, env_file: /etc/passwd}\n"}, "env_file"},
@@ -409,6 +419,7 @@ func TestRunnerMinimalEnvAndArgs(t *testing.T) {
 	for _, want := range []string{
 		"args: compose --ansi never --project-directory " + dir + " -f compose.yaml -p slug config --format json --no-env-resolution",
 		"pwd: " + real, "DOCKER_HOST=tcp://h:1", "HOME=/home/x", "PATH=",
+		"BUILDX_GIT_INFO=false", "GIT_DIR=/dev/null",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("output missing %q:\n%s", want, s)
@@ -423,7 +434,7 @@ func TestRunnerMinimalEnvAndArgs(t *testing.T) {
 
 func TestRunnerOmitsEmptyHostAndHome(t *testing.T) {
 	env := (&Runner{}).env()
-	if len(env) != 1 || !strings.HasPrefix(env[0], "PATH=") {
+	if len(env) != 3 || !strings.HasPrefix(env[0], "PATH=") {
 		t.Fatalf("env = %v", env)
 	}
 }

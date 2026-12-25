@@ -3,7 +3,7 @@
 // Untrusted project files are normalized with `docker compose config`, checked
 // by internal/policy, labelled by [Label] and only then built and started from
 // the labelled model, so what runs is exactly what was checked. Every
-// invocation gets a minimal environment (PATH, HOME, DOCKER_HOST and DOCKER_CONFIG) and never
+// invocation gets a minimal environment (see [Runner.env]) and never
 // carries secrets in argv.
 package compose
 
@@ -175,8 +175,12 @@ func (r *Runner) command(ctx context.Context, dir string, args ...string) *exec.
 // env is the whole environment of a compose process. Nothing else is
 // inherited from the agent, so COMPOSE_* and other DOCKER_* variables (and any
 // agent secret) can neither steer compose nor leak into interpolation.
+//
+// buildx runs git in the build context to record the commit. The context may
+// hold a .git planted by a container, whose config can name programs to run,
+// so that lookup is switched off and git is given no repository to find.
 func (r *Runner) env() []string {
-	env := []string{"PATH=" + os.Getenv("PATH")}
+	env := []string{"PATH=" + os.Getenv("PATH"), "BUILDX_GIT_INFO=false", "GIT_DIR=/dev/null"}
 	if r.Home != "" {
 		env = append(env, "HOME="+r.Home)
 	}
