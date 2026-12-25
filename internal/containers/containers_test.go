@@ -119,6 +119,7 @@ func (f *fakeRuntime) Logs(ctx context.Context, id string, opts runtime.LogOptio
 
 type testClient struct {
 	p       *rpc.Peer
+	server  *rpc.Peer
 	updates chan rpc.Update
 }
 
@@ -139,6 +140,7 @@ func setup(t *testing.T, rt runtime.Runtime) *testClient {
 		return nil, nil
 	})
 	sp := rpc.NewPeer(a, srv)
+	tc.server = sp
 	tc.p = rpc.NewPeer(b, cr)
 	go sp.Run(context.Background())
 	go tc.p.Run(context.Background())
@@ -321,7 +323,12 @@ func TestLogsStreamToEOF(t *testing.T) {
 		t.Errorf("log options = %+v", opts)
 	}
 
-	// The subscription closed itself after eof.
+	// The subscription closes itself just after eof is delivered.
+	for deadline := time.Now().Add(5 * time.Second); c.server.Subs().Len() > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("subscription still open after eof")
+		}
+	}
 	wantCode(t, c.call(t, MethodUnlogs, m{"subscription": id}, nil), rpc.CodeSubscriptionNotFound)
 }
 

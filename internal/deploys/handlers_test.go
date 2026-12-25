@@ -19,9 +19,10 @@ type m = map[string]any
 
 // client is an RPC client connected to a Handlers-backed server peer.
 type client struct {
-	p  *rpc.Peer
-	mu sync.Mutex
-	us []rpc.Update
+	p      *rpc.Peer
+	server *rpc.Peer
+	mu     sync.Mutex
+	us     []rpc.Update
 }
 
 func newClient(t *testing.T, mgr *Manager, transport string) *client {
@@ -43,6 +44,7 @@ func newClient(t *testing.T, mgr *Manager, transport string) *client {
 	})
 	sp := rpc.NewPeer(a, srv)
 	rpc.SetTransport(sp, transport)
+	c.server = sp
 	c.p = rpc.NewPeer(b, cr)
 	go sp.Run(context.Background())
 	go c.p.Run(context.Background())
@@ -99,11 +101,24 @@ func (cp *capture) final() *Deploy {
 	return nil
 }
 
+// complete reports whether every update up to the newest one is in. The client
+// handles updates concurrently, so the last can be seen before earlier ones.
+func (cp *capture) complete() bool {
+	cp.c.mu.Lock()
+	defer cp.c.mu.Unlock()
+	var last uint64
+	for _, u := range cp.c.us {
+		last = max(last, u.Seq)
+	}
+	return uint64(len(cp.c.us)) == last
+}
+
+// waitFinal waits for the final status and everything sent before it.
 func (cp *capture) waitFinal(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if cp.final() != nil {
+		if cp.final() != nil && cp.complete() {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -178,6 +193,11 @@ func TestSubscribeReplayThenLive(t *testing.T) {
 	us := cp.updates()
 	if us[len(us)-1].Type != "status" {
 		t.Errorf("last update = %+v", us[len(us)-1])
+	}
+	for deadline := time.Now().Add(5 * time.Second); cp.c.server.Subs().Len() > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("subscription still open after the final status")
+		}
 	}
 	wantCode(t, cp.c.call(MethodUnsubscribe, m{"subscription": cp.sub}, nil), rpc.CodeSubscriptionNotFound)
 
