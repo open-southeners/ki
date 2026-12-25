@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Projects that use an `external` network, or name one in `network_mode`, fail to deploy until you add that network to `deploys.allowed_networks`.
 - Releases now update the Homebrew tap right away instead of waiting for its six-hourly check.
 
+### Fixed
+
+- The agent stops and restarts without a delay of several seconds when a client, such as a browser, holds a connection it hasn't used yet.
+
 ## [1.1.0] - 2026-10-27
 
 ### Added

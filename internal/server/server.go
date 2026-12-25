@@ -86,6 +86,7 @@ type Server struct {
 
 	mu     sync.Mutex
 	peers  map[*rpc.Peer]struct{}
+	unused map[net.Conn]struct{} // accepted HTTP connections without a request yet
 	closed bool
 	wg     sync.WaitGroup
 }
@@ -105,6 +106,7 @@ func New(opts Options) (*Server, error) {
 		auth:    opts.Auth,
 		http:    opts.HTTP,
 		peers:   make(map[*rpc.Peer]struct{}),
+		unused:  make(map[net.Conn]struct{}),
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -135,9 +137,25 @@ func New(opts Options) (*Server, error) {
 			mux.Handle("/", markEdge(s.http, l.edge))
 		}
 		mux.Handle(RPCPath, h)
-		l.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		l.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ConnState: s.trackUnused}
 	}
 	return s, nil
+}
+
+// trackUnused keeps the set of connections that have not sent anything yet.
+// http.Server.Shutdown waits five seconds for those, so shutdown closes them
+// itself, and any accepted later is closed at once.
+func (s *Server) trackUnused(c net.Conn, state http.ConnState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case state != http.StateNew:
+		delete(s.unused, c)
+	case s.closed:
+		_ = c.Close()
+	default:
+		s.unused[c] = struct{}{}
+	}
 }
 
 type fromEdgeKey struct{}
@@ -301,6 +319,9 @@ func (s *Server) shutdown(ctx context.Context, acceptDone <-chan struct{}) error
 	peers := make([]*rpc.Peer, 0, len(s.peers))
 	for p := range s.peers {
 		peers = append(peers, p)
+	}
+	for c := range s.unused {
+		_ = c.Close()
 	}
 	s.mu.Unlock()
 	for _, p := range peers {
