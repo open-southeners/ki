@@ -508,7 +508,7 @@ empty until checked out), `source`, `status`, `stage`, `error` (only when
   | `fetch` | Under the project lock: fetch the ref, detached checkout, record `commit`, write `.env` from the project's variables |
   | `prepare` | Compose projects only, instead of `fetch`: write the stored version as `compose.yaml` and the project's variables as `.env` |
   | `config` | `docker compose config` normalizes the Compose file (with the variables above interpolated); `include` and `extends.file` paths that are absolute or leave the checkout are rejected |
-  | `policy` | The normalized model is checked against the safety policy; every violation fails the deploy |
+  | `policy` | The normalized model is checked against the safety policy, and the networks and volumes it names against the engine: ones that exist but were not created by this project are refused (rule `foreign_resource`). Every violation fails the deploy |
   | `pull` | `docker compose pull --ignore-buildable` refreshes image-only services (skipped when `deploys.pull` is `missing`); registry credentials come from the agent's Docker config (`docker.config_dir`) |
   | `build` | `docker compose build` of the labelled model, output streamed |
   | `up` | `docker compose up -d --remove-orphans` |

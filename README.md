@@ -440,6 +440,7 @@ add your user to the `ki-agent` group or use `sudo`.
 <data_dir>/state.db            SQLite database (projects)
 <data_dir>/secret.key          key that encrypts stored credentials (0600; back it up)
 <data_dir>/projects/<slug>/    each project's Git checkout (deploys write .env here)
+<data_dir>/git/repos/          the checkouts' Git data
 <data_dir>/deploys/<slug>/     the checked, labelled compose model that last ran
 <data_dir>/git/                Git's home directory and SSH known_hosts
 <data_dir>/tmp/                staging area for clones
@@ -514,18 +515,49 @@ includes both.
 
 Docker group membership is root-equivalent on the host, so every deploy is
 checked before anything runs. The `internal/policy` library checks the
-normalized model from `docker compose config --format json` and rejects, per
-service: `privileged`, host/foreign `network_mode`, `pid`, `ipc`, `uts`,
-`userns_mode` and `cgroup`, `cap_add` outside an allowlist (default
-`NET_BIND_SERVICE`; `ALL` never), `devices` (including GPUs),
-`device_cgroup_rules`, unsafe `security_opt`, `cgroup_parent`, `volumes_from`,
-bind mounts outside the project folder (symlinks resolved), any mount of the
-engine socket, named volumes that bind-mount host paths or use non-local
-drivers, external volumes, build contexts, `env_file`, configs and secrets
-outside the project folder, build SSH forwarding, `sysctls` other than `net.*`,
-`provider` services and any `runtime` other than `runc`. These are the usual
-host-escape routes. A deploy with violations fails with `policy_violation` and
-the list of violations; nothing is built or started.
+normalized model from `docker compose config --format json` against a list of
+known Compose keys. A key it does not know is refused (`unsupported_field`), so
+a new Compose feature cannot open a way to the host before it has been reviewed.
+
+Refused in every project:
+
+- **Namespaces and privileges:** `privileged` (in hooks and builds too), host or
+  foreign `network_mode`, `pid`, `ipc`, `uts`, `userns_mode` and `cgroup`,
+  `cap_add` outside an allowlist (default `NET_BIND_SERVICE`; `ALL` never),
+  `devices` (including GPUs), `device_cgroup_rules`, `cgroup_parent`, `sysctls`
+  other than `net.*`, any `runtime` other than `runc`, `provider` services, and
+  any `security_opt` other than `no-new-privileges`, the engine's default
+  profiles and SELinux levels.
+- **Files:** bind mounts, build contexts, `env_file`, configs and secrets outside
+  the project folder (symlinks resolved), any access to the engine socket
+  (`use_api_socket` included), and a mount, config or secret file **inside
+  another directory the project mounts writable**. A container could replace that
+  file with a symlink to the host, so mount the outer directory `:ro` or keep the
+  two apart.
+- **Volumes:** external volumes, non-local drivers, and `driver_opts` other than
+  tmpfs, NFS or a bind inside the project folder.
+- **Networks:** `external` networks, unless you list them (below), drivers other
+  than `bridge`, and options that attach to a host interface.
+- **Builds:** `network` other than `default` or `none`, `entitlements`, SSH
+  forwarding, and `type=local` caches.
+- **Logging:** cloud drivers, plugins, and options that name a host path or socket.
+- **Another project's resources:** a volume or network whose `name:` already exists
+  and was not created by this project.
+
+A deploy with violations fails with `policy_violation` and the list of
+violations; nothing is built or started, and running containers stay as they are.
+
+Projects that talk to each other over a shared Docker network need it listed by
+the operator:
+
+```yaml
+deploys:
+  allowed_networks: [proxy]   # projects may use it as an `external` network
+```
+
+A checkout holds only the project's files: its Git data is kept in
+`<data_dir>/git/repos/`, out of reach of containers that mount the project
+folder. Builds that copy `.git` won't find it.
 
 ### Compose projects (images built in CI)
 

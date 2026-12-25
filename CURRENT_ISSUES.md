@@ -44,15 +44,21 @@ Discovered during orchestrated work; routed here instead of fixed inline.
 - **Fix:** store them via `Peer.Set` and include `client.name/version` in the
   connection log once something needs them.
 
-## Policy rules not yet covered (M2 follow-up)
+## Checks and use of a checkout are not atomic (policy)
 
-- **Where:** `internal/policy/check.go`.
-- **What:** `group_add`, `pull_policy`, `ulimits`, `develop.watch` and
-  `post_start`/`pre_stop` hooks are not inspected. None is a known host
-  escape on its own. (`provider` services and non-default `runtime` are now
-  rejected: rules `provider` and `runtime`.)
-- **Fix:** review each; reject any that turns out to run on the host or to
-  widen privileges.
+- **Where:** `internal/deploys/pipeline.go` (`config` to `up`), `internal/policy`.
+- **What:** while a deploy runs, a container of the same project that can write to the checkout
+  could swap a Compose file, build context or mount source between the check and its use. The
+  window is the length of one deploy; paths inside a writable mount are already refused
+  (`nested_bind`), so what is left is build contexts and the Compose files themselves.
+- **Fix:** build and mount from a per-deploy snapshot that no container can write to.
+
+## Image names are shared between projects (policy)
+
+- **Where:** `internal/policy` (`build.tags`, `image` of a service with `build`).
+- **What:** a project that builds can tag its image with any name, including one another project
+  runs with `deploys.pull: missing` or a base image such as `nginx:latest`.
+- **Fix:** require built images to be named after the project, or build under a project prefix.
 
 ## Go `rpc.Peer` dispatches incoming notifications concurrently (M2)
 

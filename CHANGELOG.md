@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `deploys.allowed_networks` lists the existing Docker networks that projects may join as `external` networks (env: `KI_DEPLOYS_ALLOWED_NETWORKS`).
+
+### Security
+
+- **Containers can no longer run commands on the server through their project folder.** A container that could write to its Git checkout (for example with `.:/app`) could change the checkout's Git settings and have the next deploy run a program as the agent. Git data now lives outside the checkout. Existing projects move over on their next deploy; Docker builds that copy `.git` won't find it any more.
+- **The safety policy now accepts only Compose settings it knows.** Several ways to reach the server or another project used to pass: `use_api_socket`, volumes that mount host disks or directories through `driver_opts`, custom `seccomp` and AppArmor profiles, privileged hooks and builds, host networking in builds, local build caches, and log drivers pointed at host sockets.
+- A deploy is refused when a mounted file or folder sits inside another folder the project mounts writable, such as `.:/app` together with `./nginx.conf:/etc/nginx/nginx.conf`. A container could swap the inner one for a link to the server's own files. Mount the outer folder `:ro` or keep them apart.
+- A project can no longer use another project's volume or network by giving its `name:`.
+- `include`, `extends` and `env_file` are now checked in every document of a Compose file, so a second document can't read files outside the project.
+
 ### Changed
 
+- Projects that use an `external` network, or name one in `network_mode`, fail to deploy until you add that network to `deploys.allowed_networks`.
 - Releases now update the Homebrew tap right away instead of waiting for its six-hourly check.
 
 ## [1.1.0] - 2026-10-27
