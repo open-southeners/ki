@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-southeners/ki/internal/hostupdates"
 	"github.com/open-southeners/ki/internal/rpc"
 )
 
@@ -34,14 +36,22 @@ func newStatusCmd(f *flags) *cobra.Command {
 			engineErr := c.Call(cmd.Context(), "runtime.info", nil, &engine)
 			var projects json.RawMessage
 			projErr := c.Call(cmd.Context(), "projects.list", nil, &projects)
+			var host json.RawMessage
+			// The first answer after a change runs apt; don't hold up the status for it.
+			hostCtx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
+			hostErr := c.Call(hostCtx, hostupdates.MethodStatus, nil, &host)
+			cancel()
 
 			if asJSON {
-				out := map[string]any{"agent": info, "runtime": nil, "projects": nil}
+				out := map[string]any{"agent": info, "runtime": nil, "projects": nil, "host_updates": nil}
 				if engineErr == nil {
 					out["runtime"] = engine
 				}
 				if projErr == nil {
 					out["projects"] = projects
+				}
+				if hostErr == nil {
+					out["host_updates"] = host
 				}
 				raw, err := json.Marshal(out)
 				if err != nil {
@@ -76,6 +86,12 @@ func newStatusCmd(f *flags) *cobra.Command {
 			fmt.Fprintf(tw, "Agent\t%s\n", agent)
 			fmt.Fprintf(tw, "Host\t%s (%s/%s)\n", ai.Hostname, ai.OS, ai.Arch)
 			fmt.Fprintf(tw, "Uptime\t%s\n", (time.Duration(ai.UptimeMS) * time.Millisecond).Round(time.Second))
+			if hostErr == nil {
+				var hu hostupdates.Status
+				if err := json.Unmarshal(host, &hu); err == nil && hu.Supported {
+					fmt.Fprintf(tw, "System\t%s: %s\n", hu.OS.Name, hostUpdatesSummary(hu))
+				}
+			}
 			cp := ai.ControlPlane.State
 			if cp == "" {
 				cp = "unknown"

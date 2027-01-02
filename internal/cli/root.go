@@ -72,6 +72,7 @@ func newAgentCmd(use string) *cobra.Command {
 	cmd.AddCommand(newContainersCmd(&f))
 	cmd.AddCommand(newServicesCmd(&f))
 	cmd.AddCommand(newAWSCmd(&f))
+	cmd.AddCommand(newHostCmd(&f))
 	cmd.AddCommand(newTunnelCmd(&f))
 	cmd.AddCommand(newUpdateCmd(&f))
 
