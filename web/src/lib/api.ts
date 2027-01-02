@@ -69,7 +69,7 @@ export function createApi(rpc: RpcClient) {
       get: m("deploys.get"),
       list: m("deploys.list"),
     },
-    host: { stats: m("host.stats") },
+    host: { stats: m("host.stats"), updates: m("host.updates") },
     aws: { status: m("aws.status") },
     tunnel: { status: m("tunnel.status") },
     updates: { status: m("updates.status"), check: m("updates.check"), apply: m("updates.apply") },

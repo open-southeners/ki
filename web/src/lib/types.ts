@@ -405,6 +405,41 @@ export interface RepositoryErrorData {
   detail: string;
 }
 
+// ------------------------------------------------------------ host updates
+
+export interface HostPackageUpdate {
+  name: string;
+  current: string;
+  candidate: string;
+  security: boolean;
+}
+
+/** Operating system updates of the server; UpdateStatus is about the agent. */
+export interface HostUpdates {
+  /** False when the agent cannot inspect this system; see reason. */
+  supported: boolean;
+  reason?: string;
+  os: { id: string; version: string; name: string; kernel: string };
+  reboot: {
+    /** Null when nothing on the system reports it. */
+    required: boolean | null;
+    packages: string[];
+    /** When a package last asked for a reboot, not the first time. */
+    flagged_at: Timestamp | null;
+  } | null;
+  packages: {
+    total: number;
+    security: number;
+    /** Security updates first, capped by the agent. */
+    items: HostPackageUpdate[];
+    truncated: boolean;
+    /** Null when the package lists were never downloaded: the counts mean nothing. */
+    refreshed_at: Timestamp | null;
+  } | null;
+  packages_error?: string;
+  automatic_security_updates: boolean;
+}
+
 // --------------------------------------------------------------------- aws
 
 export interface AwsAgent {
@@ -648,6 +683,7 @@ export interface MethodMap {
     result: { subscription: SubscriptionID; interval_ms: number };
   };
   "containers.stats.unsubscribe": { params: { subscription: SubscriptionID }; result: Record<string, never> };
+  "host.updates": { params: undefined; result: HostUpdates };
   "aws.status": { params: undefined; result: AwsStatus };
   "tunnel.status": { params: undefined; result: TunnelStatus };
   "updates.status": { params: undefined; result: UpdateStatus };

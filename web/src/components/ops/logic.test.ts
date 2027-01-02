@@ -5,6 +5,7 @@ import {
   appendHostSample,
   awsAgentBadge,
   failureReasonText,
+  hostUpdatesBadge,
   isWildcardName,
   tunnelBadge,
   containersRunning,
@@ -186,6 +187,16 @@ describe("aws helpers", () => {
     expect(awsAgentBadge({ installed: true, active: true, enabled: true }).tone).toBe("success");
     expect(awsAgentBadge({ installed: true, active: false, enabled: true }).tone).toBe("warning");
     expect(awsAgentBadge({ installed: true, active: false, enabled: false }).label).toBe("inactive");
+  });
+  test("hostUpdatesBadge", () => {
+    const now = Date.parse("2027-01-02T12:00:00Z");
+    const p = { total: 0, security: 0, items: [], truncated: false, refreshed_at: "2027-01-02T06:00:00Z" };
+    expect(hostUpdatesBadge(p, now).tone).toBe("success");
+    expect(hostUpdatesBadge({ ...p, total: 3, security: 1 }, now)).toEqual({ tone: "warning", label: "1 security update" });
+    expect(hostUpdatesBadge({ ...p, total: 3 }, now).label).toBe("3 updates");
+    expect(hostUpdatesBadge({ ...p, refreshed_at: "2026-12-01T06:00:00Z" }, now).label).toBe("not checked lately");
+    expect(hostUpdatesBadge({ ...p, refreshed_at: null }, now).label).toBe("updates unknown");
+    expect(hostUpdatesBadge(null, now).label).toBe("updates unknown");
   });
   test("isWildcardName", () => {
     expect(isWildcardName("*.example.com")).toBe(true);

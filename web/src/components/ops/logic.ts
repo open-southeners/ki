@@ -6,6 +6,7 @@ import {
   ErrorCode,
   type AwsAgent,
   type Deploy,
+  type HostUpdates,
   type DeployFailureReason,
   type DeployStatus,
   type DeployUpdate,
@@ -276,6 +277,20 @@ export function awsAgentBadge(a: Pick<AwsAgent, "installed" | "active" | "enable
   if (!a.installed) return { tone: "secondary", label: "not installed" };
   if (a.active) return { tone: "success", label: "active" };
   return { tone: "warning", label: a.enabled ? "enabled, not running" : "inactive" };
+}
+
+// ------------------------------------------------------------ host updates
+
+/** Age from which package lists count as old: apt refreshes them daily when set up to. */
+const STALE_LISTS_MS = 7 * 86400_000;
+
+/** Pending system updates as one badge; never "up to date" when that is unknown or old. */
+export function hostUpdatesBadge(p: HostUpdates["packages"], now: number = Date.now()): BadgeSpec {
+  if (!p?.refreshed_at) return { tone: "secondary", label: "updates unknown" };
+  if (p.security > 0) return { tone: "warning", label: `${p.security} security update${p.security === 1 ? "" : "s"}` };
+  if (p.total > 0) return { tone: "outline", label: `${p.total} update${p.total === 1 ? "" : "s"}` };
+  if (now - Date.parse(p.refreshed_at) > STALE_LISTS_MS) return { tone: "secondary", label: "not checked lately" };
+  return { tone: "success", label: "up to date" };
 }
 
 // ------------------------------------------------------------------ tunnel
