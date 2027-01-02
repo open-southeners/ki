@@ -51,6 +51,7 @@ sha256 checksum (always) and then installs:
 | `--no-panel` | Write `panel.enabled: false` into a newly created config, so the web panel is not served (see [Users, roles and tokens](#users-roles-and-tokens)) |
 | `--no-edge` | Write `edge.enabled: false` into a newly created config, so no reverse proxy is started (see [Exposing services](#exposing-services)) |
 | `--tunnel-token-file FILE` | Expose the server through a Cloudflare Tunnel: a new config gets `edge.mode: behind` and `tunnel.enabled: true`, and the token in `FILE` is stored once the service is up (see [Exposing a server through Cloudflare Tunnel](#exposing-a-server-through-cloudflare-tunnel)) |
+| `--no-auto-updates` | Leave the system's automatic security updates as they are; a first install turns them on otherwise (see [System updates](#system-updates)) |
 | `--no-start` | Enable the service but do not start it |
 | `--add-user USER` | Add `USER` to the `ki-agent` group (default: the user who ran `sudo`) |
 
@@ -162,6 +163,38 @@ update but asks you to use `sudo ki agent update`.
 A control plane and API tokens can read the update status (`updates.status`) and
 ask for a check, but cannot install: `updates.apply` is accepted only from a
 panel session. See the [protocol](docs/protocol.md#updates).
+
+## System updates
+
+On Debian and Ubuntu the agent also watches the server's own packages: pending
+updates and how many are security fixes, whether a reboot is required and by
+which packages, and whether security updates install by themselves. The panel's
+Overview shows it, with a notice when a reboot is required, and so does the
+command line:
+
+```sh
+ki agent host updates [--json]
+sudo ki agent host auto-updates on    # or: off
+```
+
+**Automatic security updates.** The first install turns them on, unless you pass
+`--no-auto-updates`; upgrading ki never changes the setting, so on servers that
+already run ki turn them on with the command above. ki doesn't install packages
+itself: it installs and schedules the distribution's `unattended-upgrades`, which
+runs daily with the distribution's own choice of sources (edit
+`/etc/apt/apt.conf.d/50unattended-upgrades` to change it). ki's setting is
+`/etc/apt/apt.conf.d/99ki-agent-auto-updates`. With `off`, updates are still
+looked for and reported, only not installed. An update of Docker itself, when it
+comes from the distribution, can restart your containers.
+
+**Reboots.** ki never reboots the server. A kernel or `libc6` update only takes
+full effect after you do. On Debian this is known once `unattended-upgrades` is
+installed; until then it is reported as unknown. The date shown is when a package
+last asked for the reboot.
+
+The agent needs no root for any of this and doesn't refresh the package lists,
+so it also says how old they are. On other distributions, and when the agent
+runs in a container, system updates are reported as not supported.
 
 ## Prerequisites
 
@@ -411,7 +444,8 @@ The same binary talks to a running agent over its Unix socket:
 
 | Command | Purpose |
 |---|---|
-| `ki agent status` | Agent version and uptime, control-plane state, engine, project count |
+| `ki agent status` | Agent version and uptime, control-plane state, engine, system updates, project count |
+| `ki agent host updates` | Pending [system updates](#system-updates) and whether a reboot is required |
 | `ki agent projects create <git-url>` | Create a project (`--slug`, `--branch`/`--tags`, `--compose`, `--token-stdin`/`--token-file`, `--token-user`) |
 | `ki agent projects create <slug> --compose-file <file>` | Create a [compose project](#compose-projects-images-built-in-ci) from a Compose file (`-` for stdin) |
 | `ki agent projects create <slug> --image <ref>` | Create an [image project](#image-projects) (`--port`, `--domain`, `--path`, `--volume`, `--env`, `--service`) |

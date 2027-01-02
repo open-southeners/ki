@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **System updates**: on Debian and Ubuntu, the panel's Overview and `ki agent host updates` show the server's pending updates, how many are security fixes, and when a reboot is required and by which packages. `ki agent status` sums it up in a line.
+- **Automatic security updates**: installing ki on a new server turns on the system's own daily security updates (`unattended-upgrades`). Skip it with the installer's `--no-auto-updates`. Servers that already run ki keep their setting; change it with `sudo ki agent host auto-updates on` or `off`. ki never reboots the server.
+- Control planes and API clients can read the same information with the `host.updates` method (capability `host_updates`).
+
 ## [1.2.0] - 2026-12-25
 
 ### Added
