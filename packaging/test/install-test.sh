@@ -35,7 +35,8 @@ groupadd docker
 for t in docker git ssh; do
 	printf '#!/bin/sh\nexit 0\n' >"$STUBS/$t"
 done
-printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n' "$WORK" >"$STUBS/systemctl"
+# apt's timers count as running, which is what "systemctl show" is asked about.
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n[ "$1" != show ] || printf "ActiveState=active\\n\\nActiveState=active\\n"\n' "$WORK" >"$STUBS/systemctl"
 chmod +x "$STUBS"/*
 PATH="$STUBS:$PATH"
 export PATH
@@ -59,7 +60,7 @@ KI_INSTALL_BASE_URL="file://$REL"
 export KI_INSTALL_BASE_URL
 
 echo "== fresh install"
-sh "$SRC/install.sh" --add-user nobody
+sh "$SRC/install.sh" --no-auto-updates --add-user nobody >"$WORK/out.log" 2>&1 || fail "fresh install failed: $(cat "$WORK/out.log")"
 assert "binary not installed" test -x /usr/local/bin/ki
 assert "ki-agent is not a symlink" test -L /usr/local/bin/ki-agent
 assert "ki-agent does not point at ki" test "$(readlink /usr/local/bin/ki-agent)" = ki
@@ -74,6 +75,28 @@ assert "config not installed" test -f /etc/ki-agent/config.yaml
 assert "service user not in docker group" sh -c 'id -nG ki-agent | tr " " "\n" | grep -qx docker'
 assert "nobody not in ki-agent group" sh -c 'id -nG nobody | tr " " "\n" | grep -qx ki-agent'
 assert "service not enabled and started" grep -q 'enable --now ki-agent.service' "$WORK/systemctl.log"
+
+AUTO_CONF=/etc/apt/apt.conf.d/99ki-agent-auto-updates
+assert "--no-auto-updates changed the system" test ! -e "$AUTO_CONF" -a ! -e /usr/bin/unattended-upgrade
+
+echo "== an upgrade leaves automatic security updates alone"
+sh "$SRC/install.sh" >/dev/null 2>&1 || fail "upgrade failed"
+assert "the upgrade turned automatic updates on" test ! -e "$AUTO_CONF" -a ! -e /usr/bin/unattended-upgrade
+
+echo "== a first install turns automatic security updates on"
+rm -f /usr/local/bin/ki /usr/local/bin/ki-agent
+sh "$SRC/install.sh" >"$WORK/out.log" 2>&1 || fail "install failed"
+assert "unattended-upgrades not installed" test -x /usr/bin/unattended-upgrade
+assert "automatic updates not turned on" grep -q 'Unattended-Upgrade "1"' "$AUTO_CONF"
+assert "apt timers not enabled" grep -q 'enable --now apt-daily.timer apt-daily-upgrade.timer' "$WORK/systemctl.log"
+assert "the install does not say so" grep -q 'installs its security updates automatically' "$WORK/out.log"
+
+echo "== turning them off and on again"
+/usr/local/bin/ki agent host auto-updates off | grep -q 'are off' || fail "auto-updates off failed"
+assert "automatic updates still on" grep -q 'Unattended-Upgrade "0"' "$AUTO_CONF"
+/usr/local/bin/ki agent host auto-updates off | grep -q 'already off' || fail "auto-updates off is not idempotent"
+/usr/local/bin/ki agent host auto-updates on | grep -q 'are on' || fail "auto-updates on failed"
+/usr/local/bin/ki agent host auto-updates on | grep -q 'already on' || fail "auto-updates on is not idempotent"
 
 edge_enabled() {
 	awk '/^edge:/ { e = 1; next } /^[^ #]/ { e = 0 } e && /^  enabled:/ { print $2; exit }' /etc/ki-agent/config.yaml

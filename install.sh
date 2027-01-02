@@ -63,6 +63,10 @@ Options:
                      (panel.enabled: false). By default the installer prints a
                      one-time link to create the panel admin after starting
                      the service.
+  --no-auto-updates  Leave the system's automatic security updates as they
+                     are. By default a first install turns them on (Debian and
+                     Ubuntu, through unattended-upgrades). ki never reboots the
+                     server. Upgrades never change the setting.
   --no-start         Install and enable the service but do not start it.
   --add-user USER    Add USER to the ki-agent group so it can use the CLI
                      (default: the user who ran sudo).
@@ -247,6 +251,18 @@ panel_disabled() {
 	' "$CONFIG_PATH" 2>/dev/null)" = false ]
 }
 
+# setup_auto_updates turns on the system's automatic security updates. It never
+# fails the install.
+setup_auto_updates() {
+	# Releases before 1.3 have no such command.
+	"$BIN_PATH" $AGENT_ARG host auto-updates --help 2>/dev/null | grep -q 'auto-updates on|off' || return 0
+	if auto_out=$("$BIN_PATH" $AGENT_ARG host auto-updates on 2>&1); then
+		log "the system installs its security updates automatically (ki never reboots it); to stop: sudo $AGENT_HINT host auto-updates off"
+	else
+		warn "automatic security updates are not on ($(printf '%s' "$auto_out" | tail -n 1)); try later: sudo $AGENT_HINT host auto-updates on"
+	fi
+}
+
 # attached runs a command with the terminal on stdin even when the script was piped in.
 attached() {
 	if [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
@@ -264,6 +280,7 @@ main() {
 	no_start=0
 	no_edge=0
 	no_panel=0
+	no_auto_updates=0
 	tunnel_token_file=""
 	add_user=${SUDO_USER:-}
 
@@ -297,6 +314,10 @@ main() {
 			;;
 		--no-panel)
 			no_panel=1
+			shift
+			;;
+		--no-auto-updates)
+			no_auto_updates=1
 			shift
 			;;
 		--tunnel-token-file)
@@ -552,6 +573,10 @@ main() {
 		fi
 	else
 		warn "systemd is not running; start the agent yourself with: $BIN_PATH $AGENT_ARG run"
+	fi
+
+	if [ "$upgrade" -eq 0 ] && [ "$no_auto_updates" -eq 0 ] && has_systemd; then
+		setup_auto_updates
 	fi
 
 	log "installed ${installed_version:-$AGENT_HINT}"
