@@ -14,6 +14,7 @@ import (
 	"github.com/open-southeners/ki/internal/deploys"
 	"github.com/open-southeners/ki/internal/edge"
 	"github.com/open-southeners/ki/internal/enrollment"
+	"github.com/open-southeners/ki/internal/hostupdates"
 	"github.com/open-southeners/ki/internal/monitor"
 	"github.com/open-southeners/ki/internal/projects"
 	"github.com/open-southeners/ki/internal/rpc"
@@ -101,6 +102,7 @@ func TestSpecMatchesRouter(t *testing.T) {
 	agent.New().Register(r)
 	containers.New(nil, nil).Register(r)
 	aws.New().Register(r)
+	hostupdates.New().Register(r)
 	projects.NewHandlers(nil).Register(r)
 	deploys.NewHandlers(nil).Register(r)
 	edge.NewHandlers(nil, "", nil).Register(r)

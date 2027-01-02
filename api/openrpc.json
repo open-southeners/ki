@@ -2187,6 +2187,18 @@
       ]
     },
     {
+      "name": "host.updates",
+      "x-role": "viewer",
+      "summary": "Report pending operating system updates, a required reboot and whether security updates install themselves.",
+      "description": "Read-only, without root, on Debian and Ubuntu hosts running systemd; elsewhere (and when the agent runs in a container) supported is false and reason says why. The reboot state is read on every call. Pending packages come from an apt simulation that only runs again when the installed packages or the package lists changed, so the first call can take a few seconds. Package lists are not refreshed: packages.refreshed_at says how old they are. Automatic security updates are turned on or off on the server with sudo ki agent host auto-updates. Not to be confused with updates.status, which is about the agent itself. Capability host_updates.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "status", "schema": { "$ref": "#/components/schemas/HostUpdates" } },
+      "errors": [
+        { "$ref": "#/components/errors/HandshakeRequired" }
+      ]
+    },
+    {
       "name": "tunnel.status",
       "x-role": "viewer",
       "summary": "Report the state of the managed Cloudflare Tunnel.",
@@ -3585,6 +3597,57 @@
           "domains": { "type": "array", "items": { "type": "string" } },
           "path": { "type": "string", "description": "Optional path prefix; absent when the whole host is routed." },
           "source": { "type": "string", "enum": ["labels", "project"], "description": "labels: ki.expose.* labels of the last successful deploy; project: set with projects.expose, overrides the labels." }
+        }
+      },
+      "HostUpdates": {
+        "type": "object",
+        "required": ["supported", "os", "reboot", "packages", "automatic_security_updates"],
+        "properties": {
+          "supported": { "type": "boolean", "description": "False when the agent cannot inspect this system; reboot and packages are then null." },
+          "reason": { "type": "string", "description": "Why the system is not supported. Absent when it is." },
+          "os": {
+            "type": "object",
+            "required": ["id", "version", "name", "kernel"],
+            "description": "From /etc/os-release; fields are empty when unknown.",
+            "properties": {
+              "id": { "type": "string", "description": "Such as ubuntu or debian." },
+              "version": { "type": "string", "description": "Such as 24.04." },
+              "name": { "type": "string", "description": "Such as Ubuntu 24.04.5 LTS." },
+              "kernel": { "type": "string", "description": "Release of the running kernel." }
+            }
+          },
+          "reboot": {
+            "type": ["object", "null"],
+            "required": ["required", "packages", "flagged_at"],
+            "properties": {
+              "required": { "type": ["boolean", "null"], "description": "Null when nothing on the system reports it (Debian without unattended-upgrades)." },
+              "packages": { "type": "array", "items": { "type": "string" }, "description": "Packages whose update waits for the reboot." },
+              "flagged_at": { "type": ["string", "null"], "format": "date-time", "description": "When a package last asked for a reboot, which can be later than the first time." }
+            }
+          },
+          "packages": {
+            "type": ["object", "null"],
+            "required": ["total", "security", "items", "truncated", "refreshed_at"],
+            "properties": {
+              "total": { "type": "integer", "minimum": 0 },
+              "security": { "type": "integer", "minimum": 0, "description": "How many come from a security archive." },
+              "items": { "type": "array", "items": { "$ref": "#/components/schemas/HostPackageUpdate" }, "description": "Security updates first; at most 200." },
+              "truncated": { "type": "boolean", "description": "True when items leaves some out." },
+              "refreshed_at": { "type": ["string", "null"], "format": "date-time", "description": "When the package lists were last downloaded; null if never, in which case the counts mean nothing." }
+            }
+          },
+          "packages_error": { "type": "string", "description": "Why packages is null on a supported system." },
+          "automatic_security_updates": { "type": "boolean", "description": "True when unattended-upgrades is installed, turned on and scheduled." }
+        }
+      },
+      "HostPackageUpdate": {
+        "type": "object",
+        "required": ["name", "current", "candidate", "security"],
+        "properties": {
+          "name": { "type": "string" },
+          "current": { "type": "string", "description": "Installed version." },
+          "candidate": { "type": "string", "description": "Version that would be installed." },
+          "security": { "type": "boolean" }
         }
       },
       "AwsAgent": {

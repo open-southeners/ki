@@ -18,6 +18,7 @@ var MethodRoles = map[string]Role{
 	"host.stats":                   RoleViewer,
 	"host.subscribe":               RoleViewer,
 	"host.unsubscribe":             RoleViewer,
+	"host.updates":                 RoleViewer,
 	"containers.stats":             RoleViewer,
 	"containers.stats.subscribe":   RoleViewer,
 	"containers.stats.unsubscribe": RoleViewer,

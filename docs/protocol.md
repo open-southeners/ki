@@ -41,7 +41,7 @@ minimum role it needs (`x-role` in the OpenRPC document). Roles are ordered
 
 | Role | Methods |
 |---|---|
-| `viewer` | `rpc.discover`, `agent.*`, `runtime.info`, `containers.list`, `containers.inspect`, `containers.logs.subscribe`/`unsubscribe`, `containers.stats`, `containers.stats.subscribe`/`unsubscribe`, `host.stats`, `host.subscribe`/`unsubscribe`, `projects.get`, `projects.list`, `projects.services`, `projects.env.list` (names only), `deploys.get`, `deploys.list`, `deploys.subscribe`/`unsubscribe`, `edge.status`, `aws.status`, `tunnel.status`, `updates.status`, `auth.whoami` |
+| `viewer` | `rpc.discover`, `agent.*`, `runtime.info`, `containers.list`, `containers.inspect`, `containers.logs.subscribe`/`unsubscribe`, `containers.stats`, `containers.stats.subscribe`/`unsubscribe`, `host.stats`, `host.subscribe`/`unsubscribe`, `host.updates`, `projects.get`, `projects.list`, `projects.services`, `projects.env.list` (names only), `deploys.get`, `deploys.list`, `deploys.subscribe`/`unsubscribe`, `edge.status`, `aws.status`, `tunnel.status`, `updates.status`, `auth.whoami` |
 | `operator` | viewer, plus `containers.start`, `containers.stop`, `containers.restart`, `deploys.trigger`, `deploys.rollback`, `projects.services.start`/`stop`/`restart` |
 | `admin` | operator, plus `containers.remove`, `projects.create`, `projects.update`, `projects.verify`, `projects.delete`, `projects.env.set`/`unset`, `projects.expose`/`unexpose`, `edge.csr`, `edge.certificate.install`/`import`/`remove`, `tunnel.configure`/`remove`, `updates.check`/`apply`, `enrollment.*`, `users.*`, `panel.setup`, `tokens.*`, `audit.list` |
 
@@ -238,7 +238,7 @@ Every connection starts with `agent.hello`:
   `-32003` with `data.supported` set to its own version and **closes the
   connection** after the response.
 - The result carries the agent's `protocol`, `agent` (`name`, `version`,
-  `commit`) and `capabilities` (for example `heartbeat`, `containers`, `projects`, `deploys`, `edge`, `enrollment`, `auth`, `stats`, `aws`, `tunnel`, `updates`).
+  `commit`) and `capabilities` (for example `heartbeat`, `containers`, `projects`, `deploys`, `edge`, `enrollment`, `auth`, `stats`, `aws`, `tunnel`, `updates`, `host_updates`).
 - Until `agent.hello` succeeds, every method except `agent.hello` and
   `rpc.discover` fails with `-32002`.
 
@@ -1037,6 +1037,39 @@ stats` reports it; `percent` is `null` without a limit), `network
 write_bytes_per_s}` and `pids`. Series for containers that disappeared are
 dropped after one history length.
 
+## System updates
+
+Capability `host_updates`. `host.updates` (role `viewer`, no params, all
+transports) reports the operating system's pending updates. It is unrelated to
+`updates.*`, which is about the agent.
+
+```json
+{"supported": true,
+ "os": {"id": "ubuntu", "version": "24.04", "name": "Ubuntu 24.04.5 LTS", "kernel": "6.8.0-88-generic"},
+ "reboot": {"required": true, "packages": ["libc6"], "flagged_at": "2026-12-25T07:56:00Z"},
+ "packages": {"total": 26, "security": 25, "truncated": false, "refreshed_at": "2026-12-25T06:12:00Z",
+              "items": [{"name": "libexpat1", "current": "2.6.1-2ubuntu0.3",
+                         "candidate": "2.6.1-2ubuntu0.4", "security": true}]},
+ "automatic_security_updates": true}
+```
+
+- `supported` is `false`, with a `reason`, off Debian and Ubuntu and when the
+  agent runs in a container; `reboot` and `packages` are then `null`. Show that
+  as "unknown", never as "up to date".
+- `reboot.required` is `null` when nothing on the system reports it.
+  `flagged_at` is when a package last asked for a reboot, not the first time.
+- `packages` is `null` with a `packages_error` when apt fails. `items` holds at
+  most 200 updates, security ones first; `truncated` says some are missing,
+  while `total` and `security` always count all of them. With `refreshed_at`
+  `null` the package lists were never downloaded and the counts mean nothing.
+- The reboot state is read on every call. The package part is cached until the
+  installed packages or the lists change (at most 6 hours), so the first call
+  can take a few seconds and polling is cheap. There is no subscription: poll
+  every few minutes, and after a reconnect, which is what follows a reboot.
+
+Nothing in the protocol installs updates, changes the automatic ones or reboots
+the server: those need root on the server (`sudo ki agent host auto-updates`).
+
 ## Errors
 
 Errors are JSON-RPC error objects `{code, message, data?}`.
@@ -1092,7 +1125,7 @@ each line is one text message. Container engine was not running, hence
 > {"jsonrpc":"2.0","id":1,"method":"agent.info"}
 < {"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"handshake required: call agent.hello first"}}
 > {"jsonrpc":"2.0","id":2,"method":"agent.hello","params":{"protocol":"1.0.0","client":{"name":"example-cp","version":"0.1.0"}}}
-< {"jsonrpc":"2.0","id":2,"result":{"agent":{"commit":"dev","name":"ki-agent","version":"dev"},"capabilities":["heartbeat","containers","projects","deploys","edge","enrollment","auth","stats","aws","tunnel","updates"],"protocol":"1.0.0"}}
+< {"jsonrpc":"2.0","id":2,"result":{"agent":{"commit":"dev","name":"ki-agent","version":"dev"},"capabilities":["heartbeat","containers","projects","deploys","edge","enrollment","auth","stats","aws","tunnel","updates","host_updates"],"protocol":"1.0.0"}}
 > {"jsonrpc":"2.0","id":3,"method":"agent.info"}
 < {"jsonrpc":"2.0","id":3,"result":{"arch":"amd64","commit":"dev","go_version":"go1.26.1","hostname":"example-host","os":"linux","uptime_ms":1075,"version":"dev"}}
 > {"jsonrpc":"2.0","id":4,"method":"agent.heartbeat.subscribe","params":{"interval_ms":1000}}

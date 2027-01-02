@@ -31,6 +31,7 @@ import (
 	"github.com/open-southeners/ki/internal/enroll"
 	"github.com/open-southeners/ki/internal/enrollment"
 	"github.com/open-southeners/ki/internal/git"
+	"github.com/open-southeners/ki/internal/hostupdates"
 	"github.com/open-southeners/ki/internal/monitor"
 	"github.com/open-southeners/ki/internal/panel"
 	"github.com/open-southeners/ki/internal/policy"
@@ -235,6 +236,7 @@ func runAgent(ctx context.Context, logOut io.Writer, f *flags, configExplicit bo
 	ag.Register(router)
 	containers.New(rt, logger).Register(router)
 	aws.New().Register(router)
+	hostupdates.New().Register(router)
 	projects.NewHandlers(projSvc).Register(router)
 	deploys.NewHandlers(deployMgr).Register(router)
 	edgeHandlers := edge.NewHandlers(edgeMgr, filepath.Join(cfg.DataDir, "edge"), logger)
